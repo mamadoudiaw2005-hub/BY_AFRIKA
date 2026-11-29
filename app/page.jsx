@@ -290,6 +290,13 @@ export default function ByAfrikaPage() {
 
   // ── CHARGEMENT LOCALSTORAGE & SUPABASE ──
   useEffect(() => {
+    // Nettoyer immédiatement l'URL de tout jeton ou fragment OAuth/Supabase pour que le lien copié soit toujours neutre
+    if (typeof window !== 'undefined' && (window.location.hash.includes('access_token') || window.location.hash.includes('token=') || window.location.search.includes('code='))) {
+      setTimeout(() => {
+        try { window.history.replaceState({}, document.title, window.location.pathname); } catch (e) {}
+      }, 50);
+    }
+
     // Restaurer session utilisateur & panier & configuration
     try {
       const pendingOtp = localStorage.getItem('byafrika_otp_pending');
@@ -2787,215 +2794,255 @@ export default function ByAfrikaPage() {
           {activePage === 'compte' && (
             <section id="page-compte" className="page active">
               <div className="container">
-                <div className="compte-header-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, paddingBottom: 16, borderBottom: '1px solid var(--border-color)', flexWrap: 'wrap', gap: 12 }}>
-                  <div>
-                    <h1 style={{ marginBottom: 4, fontSize: '1.8rem' }}>Mon Compte</h1>
-                    <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-                      Bonjour <strong>{user?.name || 'Client'}</strong>, bienvenue dans votre espace personnel.
+                {!user ? (
+                  <div style={{ textAlign: 'center', padding: '60px 20px', background: '#fff', borderRadius: 16, border: '1px solid var(--border-color)', maxWidth: 520, margin: '40px auto', boxShadow: '0 10px 30px rgba(0,0,0,0.04)' }}>
+                    <div style={{ width: 68, height: 68, background: 'rgba(223, 186, 92, 0.12)', color: 'var(--color-gold)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.9rem', margin: '0 auto 20px' }}>
+                      <i className="fa-solid fa-user-lock" />
+                    </div>
+                    <h2 style={{ fontSize: '1.6rem', marginBottom: 12 }}>Mon Espace Personnel</h2>
+                    <p style={{ color: 'var(--text-secondary)', marginBottom: 26, fontSize: '0.95rem', lineHeight: 1.6 }}>
+                      Connectez-vous ou créez votre compte pour suivre vos commandes en temps réel, consulter votre historique et gérer vos informations.
                     </p>
-                  </div>
-                  <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                    {isUserAdmin && (
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        onClick={() => setActivePage('admin')}
-                        style={{
-                          backgroundColor: '#111',
-                          color: '#dfba5c',
-                          borderColor: '#dfba5c',
-                          padding: '10px 18px',
-                          fontWeight: 700,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 8
-                        }}
-                      >
-                        <i className="fa-solid fa-shield-halved" /> Espace Administrateur
-                      </button>
-                    )}
-                    <button type="button" className="btn btn-outline" onClick={handleLogout} style={{ color: '#ef4444', borderColor: 'rgba(239,68,68,0.5)' }}>
-                      <i className="fa-solid fa-arrow-right-from-bracket" /> Déconnexion
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => setAuthModalOpen(true)}
+                      style={{ padding: '14px 32px', fontSize: '1rem', fontWeight: 700, borderRadius: 8, display: 'inline-flex', alignItems: 'center', gap: 10 }}
+                    >
+                      <i className="fa-solid fa-right-to-bracket" /> Se connecter / Créer un compte
                     </button>
                   </div>
-                </div>
-
-                {/* Hub de Contrôle Administrateur (Directement accessible) */}
-                {isUserAdmin && (
-                  <div className="admin-quick-hub" style={{ background: '#111', border: '2px solid #dfba5c', borderRadius: 12, padding: '24px', marginBottom: 28, color: '#fff' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16, marginBottom: 18, borderBottom: '1px solid rgba(223, 186, 92, 0.3)', paddingBottom: 14 }}>
+                ) : (
+                  <>
+                    <div className="compte-header-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, paddingBottom: 16, borderBottom: '1px solid var(--border-color)', flexWrap: 'wrap', gap: 12 }}>
                       <div>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#dfba5c', fontWeight: 800, fontSize: '0.85rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                          <i className="fa-solid fa-crown" /> Direction & Gestion BY_AFRIKA
-                        </span>
-                        <h2 style={{ color: '#ffffff', margin: '6px 0 2px 0', fontSize: '1.4rem' }}>
-                          Panneau de Contrôle Administrateur
-                        </h2>
-                        <p style={{ color: '#aaa', margin: 0, fontSize: '0.9rem' }}>
-                          {userPerms.products && userPerms.orders && userPerms.config
-                            ? "Vous disposez des droits complets d'administration : catalogue de vêtements, commandes clients, réclamations et configuration."
-                            : `Espace de gestion avec accès limités : ${user?.role || 'Collaborateur'}.`}
+                        <h1 style={{ marginBottom: 4, fontSize: '1.8rem' }}>Mon Compte</h1>
+                        <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
+                          Bonjour <strong>{user?.name || 'Client'}</strong>, bienvenue dans votre espace personnel.
                         </p>
                       </div>
                       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                        {userPerms.products && (
+                        {isUserAdmin && (
                           <button
                             type="button"
                             className="btn btn-primary"
-                            onClick={openAddProductModal}
+                            onClick={() => setActivePage('admin')}
                             style={{
-                              padding: '12px 20px',
-                              fontSize: '0.92rem',
+                              backgroundColor: '#111',
+                              color: '#dfba5c',
+                              borderColor: '#dfba5c',
+                              padding: '10px 18px',
                               fontWeight: 700,
                               display: 'inline-flex',
                               alignItems: 'center',
-                              gap: 8,
-                              backgroundColor: '#dfba5c',
-                              color: '#111',
-                              border: 'none',
-                              borderRadius: 8
+                              gap: 8
                             }}
                           >
-                            <i className="fa-solid fa-plus-circle" /> + Ajouter un Vêtement
+                            <i className="fa-solid fa-shield-halved" /> Espace Administrateur
                           </button>
                         )}
-                        <button
-                          type="button"
-                          className="btn btn-outline"
-                          onClick={() => setActivePage('admin')}
-                          style={{
-                            padding: '12px 20px',
-                            fontSize: '0.92rem',
-                            fontWeight: 700,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 8,
-                            color: '#fff',
-                            borderColor: '#dfba5c',
-                            borderRadius: 8
-                          }}
-                        >
-                          <i className="fa-solid fa-gauge-high" /> Ouvrir l'Espace Admin
+                        <button type="button" className="btn btn-outline" onClick={handleLogout} style={{ color: '#ef4444', borderColor: 'rgba(239,68,68,0.5)' }}>
+                          <i className="fa-solid fa-arrow-right-from-bracket" /> Déconnexion
                         </button>
                       </div>
                     </div>
 
-                    {/* Raccourcis directs vers les contrôles autorisés */}
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
-                      {userPerms.dashboard && (
-                        <button
-                          type="button"
-                          className="btn btn-outline"
-                          onClick={() => { setAdminTab('dashboard'); setActivePage('admin'); }}
-                          style={{ color: '#fff', borderColor: '#444', justifyContent: 'flex-start', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8 }}
-                        >
-                          <i className="fa-solid fa-chart-line" style={{ color: '#dfba5c' }} /> Tableau de bord
-                        </button>
-                      )}
-                      {userPerms.products && (
-                        <button
-                          type="button"
-                          className="btn btn-outline"
-                          onClick={() => { setAdminTab('produits'); setActivePage('admin'); }}
-                          style={{ color: '#fff', borderColor: '#444', justifyContent: 'flex-start', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8 }}
-                        >
-                          <i className="fa-solid fa-shirt" style={{ color: '#dfba5c' }} /> Gérer les Produits ({products.length})
-                        </button>
-                      )}
-                      {userPerms.orders && (
-                        <button
-                          type="button"
-                          className="btn btn-outline"
-                          onClick={() => { setAdminTab('commandes'); setActivePage('admin'); }}
-                          style={{ color: '#fff', borderColor: '#444', justifyContent: 'flex-start', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8 }}
-                        >
-                          <i className="fa-solid fa-box" style={{ color: '#dfba5c' }} /> Commandes Clients ({orders.length})
-                        </button>
-                      )}
-                      {userPerms.messages && (
-                        <button
-                          type="button"
-                          className="btn btn-outline"
-                          onClick={() => { setAdminTab('messages'); setActivePage('admin'); }}
-                          style={{ color: '#fff', borderColor: '#444', justifyContent: 'flex-start', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8 }}
-                        >
-                          <i className="fa-solid fa-headset" style={{ color: '#dfba5c' }} /> Messages & SAV ({messages.length})
-                        </button>
-                      )}
-                      {userPerms.config && (
-                        <button
-                          type="button"
-                          className="btn btn-outline"
-                          onClick={() => { setAdminTab('config'); setActivePage('admin'); }}
-                          style={{ color: '#fff', borderColor: '#444', justifyContent: 'flex-start', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8 }}
-                        >
-                          <i className="fa-solid fa-gear" style={{ color: '#dfba5c' }} /> Configuration & Réseaux
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                <div className="compte-content">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, flexWrap: 'wrap', gap: 12 }}>
-                    <h2 style={{ margin: 0 }}>Historique de mes commandes</h2>
-                    {orders.filter(o => o.customer?.email === user?.email || o.customer?.phone === user?.phone).length > 0 && (
-                      <button
-                        type="button"
-                        className="btn btn-outline"
-                        onClick={handleClearUserOrderHistory}
-                        style={{
-                          color: '#ef4444',
-                          borderColor: 'rgba(239, 68, 68, 0.4)',
-                          fontSize: '0.82rem',
-                          padding: '6px 14px',
-                          borderRadius: 6,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 6
-                        }}
-                      >
-                        <i className="fa-solid fa-trash-can" /> Supprimer mon historique
-                      </button>
-                    )}
-                  </div>
-                  {orders.filter(o => o.customer?.email === user?.email || o.customer?.phone === user?.phone).length === 0 ? (
-                    <p className="empty-state">Vous n'avez pas encore passé de commande avec ces coordonnées.</p>
-                  ) : (
-                    <div className="orders-list">
-                      {orders.filter(o => o.customer?.email === user?.email || o.customer?.phone === user?.phone).map(o => (
-                        <div key={o.id} className="order-card" style={{ background: '#fff', border: '1px solid var(--border-color)', padding: 20, borderRadius: 12, marginBottom: 16 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
-                            <div>
-                              <strong>N° {o.id}</strong>
-                              <span className="badge-type" style={{ marginLeft: 10 }}>{o.status}</span>
-                            </div>
+                    {/* Hub de Contrôle Administrateur (Directement accessible) */}
+                    {isUserAdmin && (
+                      <div className="admin-quick-hub" style={{ background: '#111', border: '2px solid #dfba5c', borderRadius: 12, padding: '24px', marginBottom: 28, color: '#fff' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16, marginBottom: 18, borderBottom: '1px solid rgba(223, 186, 92, 0.3)', paddingBottom: 14 }}>
+                          <div>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#dfba5c', fontWeight: 800, fontSize: '0.85rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                              <i className="fa-solid fa-crown" /> Direction & Gestion BY_AFRIKA
+                            </span>
+                            <h2 style={{ color: '#ffffff', margin: '6px 0 2px 0', fontSize: '1.4rem' }}>
+                              Panneau de Contrôle Administrateur
+                            </h2>
+                            <p style={{ color: '#aaa', margin: 0, fontSize: '0.9rem' }}>
+                              {userPerms.products && userPerms.orders && userPerms.config
+                                ? "Vous disposez des droits complets d'administration : catalogue de vêtements, commandes clients, réclamations et configuration."
+                                : `Espace de gestion avec accès limités : ${user?.role || 'Collaborateur'}.`}
+                            </p>
+                          </div>
+                          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                            {userPerms.products && (
+                              <button
+                                type="button"
+                                className="btn btn-primary"
+                                onClick={openAddProductModal}
+                                style={{
+                                  padding: '12px 20px',
+                                  fontSize: '0.92rem',
+                                  fontWeight: 700,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 8,
+                                  backgroundColor: '#dfba5c',
+                                  color: '#111',
+                                  border: 'none',
+                                  borderRadius: 8
+                                }}
+                              >
+                                <i className="fa-solid fa-plus-circle" /> + Ajouter un Vêtement
+                              </button>
+                            )}
                             <button
                               type="button"
-                              onClick={() => handleDeleteSingleOrder(o.id)}
+                              className="btn btn-outline"
+                              onClick={() => setActivePage('admin')}
                               style={{
-                                background: 'transparent',
-                                border: 'none',
-                                color: '#ef4444',
-                                fontSize: '0.82rem',
-                                cursor: 'pointer',
+                                padding: '12px 20px',
+                                fontSize: '0.92rem',
+                                fontWeight: 700,
                                 display: 'inline-flex',
                                 alignItems: 'center',
-                                gap: 4
+                                gap: 8,
+                                color: '#fff',
+                                borderColor: '#dfba5c',
+                                borderRadius: 8
                               }}
-                              title="Supprimer cette commande"
                             >
-                              <i className="fa-solid fa-trash-can" /> Supprimer
+                              <i className="fa-solid fa-gauge-high" /> Ouvrir l'Espace Admin
                             </button>
                           </div>
-                          <p style={{ fontSize: '0.88rem', color: '#666' }}>Date : {new Date(o.createdAt).toLocaleDateString('fr-FR')}</p>
-                          <p style={{ fontSize: '0.88rem', color: '#666' }}>Mode : {o.deliveryType}</p>
-                          <p style={{ fontWeight: 700, color: '#111', marginTop: 8 }}>Total : {formatPrice(o.total)}</p>
                         </div>
-                      ))}
+
+                        {/* Raccourcis directs vers les contrôles autorisés */}
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+                          {userPerms.dashboard && (
+                            <button
+                              type="button"
+                              className="btn btn-outline"
+                              onClick={() => { setAdminTab('dashboard'); setActivePage('admin'); }}
+                              style={{ color: '#fff', borderColor: '#444', justifyContent: 'flex-start', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8 }}
+                            >
+                              <i className="fa-solid fa-chart-line" style={{ color: '#dfba5c' }} /> Tableau de bord
+                            </button>
+                          )}
+                          {userPerms.products && (
+                            <button
+                              type="button"
+                              className="btn btn-outline"
+                              onClick={() => { setAdminTab('produits'); setActivePage('admin'); }}
+                              style={{ color: '#fff', borderColor: '#444', justifyContent: 'flex-start', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8 }}
+                            >
+                              <i className="fa-solid fa-shirt" style={{ color: '#dfba5c' }} /> Gérer les Produits ({products.length})
+                            </button>
+                          )}
+                          {userPerms.orders && (
+                            <button
+                              type="button"
+                              className="btn btn-outline"
+                              onClick={() => { setAdminTab('commandes'); setActivePage('admin'); }}
+                              style={{ color: '#fff', borderColor: '#444', justifyContent: 'flex-start', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8 }}
+                            >
+                              <i className="fa-solid fa-box" style={{ color: '#dfba5c' }} /> Commandes Clients ({orders.length})
+                            </button>
+                          )}
+                          {userPerms.messages && (
+                            <button
+                              type="button"
+                              className="btn btn-outline"
+                              onClick={() => { setAdminTab('messages'); setActivePage('admin'); }}
+                              style={{ color: '#fff', borderColor: '#444', justifyContent: 'flex-start', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8 }}
+                            >
+                              <i className="fa-solid fa-headset" style={{ color: '#dfba5c' }} /> Messages & SAV ({messages.length})
+                            </button>
+                          )}
+                          {userPerms.config && (
+                            <button
+                              type="button"
+                              className="btn btn-outline"
+                              onClick={() => { setAdminTab('config'); setActivePage('admin'); }}
+                              style={{ color: '#fff', borderColor: '#444', justifyContent: 'flex-start', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8 }}
+                            >
+                              <i className="fa-solid fa-gear" style={{ color: '#dfba5c' }} /> Configuration & Réseaux
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="compte-content">
+                      {(() => {
+                        const userEmail = (user?.email || '').toLowerCase().trim();
+                        const userPhone = (user?.phone || '').trim();
+                        const myOrders = (user && (userEmail || userPhone))
+                          ? orders.filter(o => {
+                              const orderEmail = (o.customer?.email || o.customer_email || '').toLowerCase().trim();
+                              const orderPhone = (o.customer?.phone || o.customer_phone || '').trim();
+                              const matchesEmail = userEmail && orderEmail && userEmail === orderEmail;
+                              const matchesPhone = userPhone && orderPhone && userPhone === orderPhone;
+                              return matchesEmail || matchesPhone;
+                            })
+                          : [];
+
+                        return (
+                          <>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, flexWrap: 'wrap', gap: 12 }}>
+                              <h2 style={{ margin: 0 }}>Historique de mes commandes</h2>
+                              {myOrders.length > 0 && (
+                                <button
+                                  type="button"
+                                  className="btn btn-outline"
+                                  onClick={handleClearUserOrderHistory}
+                                  style={{
+                                    color: '#ef4444',
+                                    borderColor: 'rgba(239, 68, 68, 0.4)',
+                                    fontSize: '0.82rem',
+                                    padding: '6px 14px',
+                                    borderRadius: 6,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 6
+                                  }}
+                                >
+                                  <i className="fa-solid fa-trash-can" /> Supprimer mon historique
+                                </button>
+                              )}
+                            </div>
+                            {myOrders.length === 0 ? (
+                              <p className="empty-state">Vous n'avez pas encore passé de commande avec ces coordonnées.</p>
+                            ) : (
+                              <div className="orders-list">
+                                {myOrders.map(o => (
+                                  <div key={o.id} className="order-card" style={{ background: '#fff', border: '1px solid var(--border-color)', padding: 20, borderRadius: 12, marginBottom: 16 }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+                                      <div>
+                                        <strong>N° {o.id}</strong>
+                                        <span className="badge-type" style={{ marginLeft: 10 }}>{o.status}</span>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteSingleOrder(o.id)}
+                                        style={{
+                                          background: 'transparent',
+                                          border: 'none',
+                                          color: '#ef4444',
+                                          fontSize: '0.82rem',
+                                          cursor: 'pointer',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: 4
+                                        }}
+                                        title="Supprimer cette commande"
+                                      >
+                                        <i className="fa-solid fa-trash-can" /> Supprimer
+                                      </button>
+                                    </div>
+                                    <p style={{ fontSize: '0.88rem', color: '#666' }}>Date : {new Date(o.createdAt).toLocaleDateString('fr-FR')}</p>
+                                    <p style={{ fontSize: '0.88rem', color: '#666' }}>Mode : {o.deliveryType}</p>
+                                    <p style={{ fontWeight: 700, color: '#111', marginTop: 8 }}>Total : {formatPrice(o.total)}</p>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </>
+                        );
+                      })()}
                     </div>
-                  )}
-                </div>
+                  </>
+                )}
               </div>
             </section>
           )}
