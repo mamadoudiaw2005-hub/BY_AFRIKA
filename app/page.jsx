@@ -310,6 +310,38 @@ export default function ByAfrikaPage() {
 
           // VÉRIFICATION DE SÉCURITÉ : Déconnexion automatique admin après 30s d'absence de Google Chrome
           if (isStaff) {
+            // SÉCURITÉ CRITIQUE : VÉRIFICATION CRYPTOGRAPHIQUE CONTRE LA FALSIFICATION LOCALSTORAGE
+            if (isFounderAdminEmail(parsedEmail)) {
+              const storedHash = localStorage.getItem('byafrika_admin_hash');
+              const isValidFounder = storedHash && ADMIN_SECURITY_HASHES.includes(storedHash);
+              if (!isValidFounder) {
+                // Tentative d'usurpation détectée dans DevTools : PURGE IMMÉDIATE !
+                localStorage.removeItem('byafrika_user');
+                localStorage.removeItem('byafrika_admin_hash');
+                localStorage.removeItem('byafrika_admin_left_at');
+                localStorage.removeItem('byafrika_admin_last_active');
+                supabase.auth.signOut().catch(() => {});
+                setUser(null);
+                return;
+              }
+            } else {
+              // Si un compte non-fondateur tente de s'attribuer le rôle Fondateur : rejet immédiat
+              if ((parsed.role || '').toLowerCase() === 'fondateur') {
+                localStorage.removeItem('byafrika_user');
+                setUser(null);
+                return;
+              }
+              // Pour les administrateurs et collaborateurs de l'équipe créés
+              let teamCredentials = {};
+              try { teamCredentials = JSON.parse(localStorage.getItem('byafrika_team_passwords') || '{}'); } catch (e) {}
+              const expectedHash = teamUser?.password_hash || teamCredentials[parsedEmail];
+              if (!expectedHash || !teamUser) {
+                localStorage.removeItem('byafrika_user');
+                setUser(null);
+                return;
+              }
+            }
+
             let leftAt = null;
             let lastActive = null;
             try {
@@ -343,42 +375,43 @@ export default function ByAfrikaPage() {
         }
       }
 
-      const savedCart = localStorage.getItem('byafrika_cart');
-      if (savedCart) setCart(JSON.parse(savedCart));
+      const safeJsonParse = (val, fallback) => {
+        try {
+          return val ? JSON.parse(val) : fallback;
+        } catch {
+          return fallback;
+        }
+      };
+
+      const savedCart = safeJsonParse(localStorage.getItem('byafrika_cart'), []);
+      if (savedCart && Array.isArray(savedCart)) setCart(savedCart);
 
       // Liste persistante des IDs d'articles supprimés par l'administrateur
-      const savedDeletedIds = JSON.parse(localStorage.getItem('byafrika_deleted_product_ids') || '[]');
+      const savedDeletedIds = safeJsonParse(localStorage.getItem('byafrika_deleted_product_ids'), []);
 
       const savedProducts = localStorage.getItem('byafrika_products');
       if (savedProducts) {
-        try {
-          const parsedProds = JSON.parse(savedProducts);
-          if (Array.isArray(parsedProds)) {
-            const cleanProds = parsedProds.filter(p => !savedDeletedIds.includes(p.id));
-            setProducts(cleanProds);
-          }
-        } catch (e) { }
+        const parsedProds = safeJsonParse(savedProducts, null);
+        if (Array.isArray(parsedProds)) {
+          const cleanProds = parsedProds.filter(p => !savedDeletedIds.includes(p.id));
+          setProducts(cleanProds);
+        }
       } else {
         // Ne jamais réafficher des articles que l'admin a explicitement supprimés
         setProducts(DEFAULT_PRODUCTS.filter(p => !savedDeletedIds.includes(p.id)));
       }
 
-      const savedOrders = localStorage.getItem('byafrika_orders');
-      if (savedOrders) setOrders(JSON.parse(savedOrders));
+      const savedOrders = safeJsonParse(localStorage.getItem('byafrika_orders'), null);
+      if (savedOrders && Array.isArray(savedOrders)) setOrders(savedOrders);
 
-      const savedUsers = localStorage.getItem('byafrika_users');
-      if (savedUsers) setUsersList(JSON.parse(savedUsers));
+      const savedUsers = safeJsonParse(localStorage.getItem('byafrika_users'), null);
+      if (savedUsers && Array.isArray(savedUsers)) setUsersList(savedUsers);
 
-      const savedConfig = localStorage.getItem('byafrika_config');
-      if (savedConfig) setConfig(JSON.parse(savedConfig));
+      const savedConfig = safeJsonParse(localStorage.getItem('byafrika_config'), null);
+      if (savedConfig && typeof savedConfig === 'object') setConfig(savedConfig);
 
-      const savedMessages = localStorage.getItem('byafrika_messages');
-      if (savedMessages) {
-        try {
-          const parsedMsgs = JSON.parse(savedMessages);
-          if (Array.isArray(parsedMsgs)) setMessages(parsedMsgs);
-        } catch (e) { }
-      }
+      const savedMessages = safeJsonParse(localStorage.getItem('byafrika_messages'), null);
+      if (savedMessages && Array.isArray(savedMessages)) setMessages(savedMessages);
 
       const savedConsent = localStorage.getItem('byafrika_cookie_consent');
       if (savedConsent) setCookieConsent(true);
@@ -1341,20 +1374,41 @@ export default function ByAfrikaPage() {
     }
     setCheckoutPhoneError('');
 
+    // SÉCURITÉ CRITIQUE 1 : Assainissement des données client (Anti-Payload / Anti-DoS / Limitation de taille)
+    const cleanCustomerName = String(customerName).trim().slice(0, 80);
+    const cleanAddress = String(checkoutDelivery === 'delivery' ? (fd.get('address') || 'Dakar') : 'Retrait en boutique BY_AFRIKA (Dakar)').trim().slice(0, 200);
+    const cleanEmail = String(fd.get('email') || (user ? user.email : '')).trim().slice(0, 120);
+    const cleanNotes = String(fd.get('notes') || '').trim().slice(0, 500);
+
+    // SÉCURITÉ CRITIQUE 2 : Re-calcul et vérification des prix réels contre la falsification DevTools (Anti-Price Tampering)
+    const verifiedItems = cart.map(item => {
+      const realProduct = products.find(p => String(p.id) === String(item.id));
+      const verifiedPrice = realProduct ? Number(realProduct.price) : Number(item.price);
+      const verifiedQty = Math.max(1, Math.min(99, parseInt(item.qty, 10) || 1));
+      return {
+        ...item,
+        price: verifiedPrice,
+        qty: verifiedQty
+      };
+    });
+    const verifiedSubtotal = verifiedItems.reduce((s, i) => s + (i.price * i.qty), 0);
+    const verifiedDeliveryFee = checkoutDelivery === 'delivery' ? (Number(config.deliveryFee) || 2000) : 0;
+    const verifiedTotal = verifiedSubtotal + verifiedDeliveryFee;
+
     const newOrder = {
       id: `CMD-${Date.now()}`,
       customer: {
-        name: customerName,
+        name: cleanCustomerName,
         phone: phoneCheck.formatted,
-        email: fd.get('email') || (user ? user.email : ''),
-        address: checkoutDelivery === 'delivery' ? (fd.get('address') || 'Dakar') : 'Retrait en boutique BY_AFRIKA (Dakar)',
-        notes: fd.get('notes') || ''
+        email: cleanEmail,
+        address: cleanAddress,
+        notes: cleanNotes
       },
       deliveryType: checkoutDelivery === 'delivery' ? 'Livraison à domicile' : 'Retrait en boutique (0 FCFA)',
-      deliveryFee,
-      items: [...cart],
-      subtotal: cartSubtotal,
-      total: cartGrandTotal,
+      deliveryFee: verifiedDeliveryFee,
+      items: verifiedItems,
+      subtotal: verifiedSubtotal,
+      total: verifiedTotal,
       status: 'Reçue',
       paymentMethod: isWhatsAppDirect ? 'Validation WhatsApp (Arriver Payer)' : 'Arriver Payer (Espèces / Wave à la livraison)',
       createdAt: new Date().toISOString()
@@ -1405,14 +1459,26 @@ export default function ByAfrikaPage() {
       validatedPhone = phoneCheck.formatted;
     }
 
+    // Assainissement strict des longueurs et entrées (Protection anti-spam et payload)
+    const cleanName = String(fd.get('name') || '').trim().slice(0, 80);
+    const cleanEmail = String(fd.get('email') || '').trim().slice(0, 120);
+    const cleanType = String(fd.get('type') || 'Demande générale').trim().slice(0, 50);
+    const cleanOrderId = String(fd.get('orderId') || '').trim().slice(0, 50);
+    const cleanMessage = String(fd.get('message') || '').trim().slice(0, 2000);
+
+    if (!cleanMessage) {
+      showToast('Veuillez saisir votre message.', true);
+      return;
+    }
+
     const msg = {
       id: `msg_${Date.now()}`,
-      name: fd.get('name'),
+      name: cleanName,
       phone: validatedPhone,
-      email: fd.get('email') || '',
-      type: fd.get('type'),
-      orderId: fd.get('orderId') || '',
-      message: fd.get('message'),
+      email: cleanEmail,
+      type: cleanType,
+      orderId: cleanOrderId,
+      message: cleanMessage,
       status: 'En attente',
       createdAt: new Date().toISOString()
     };

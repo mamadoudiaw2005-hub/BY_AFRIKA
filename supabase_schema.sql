@@ -32,14 +32,26 @@ CREATE TABLE IF NOT EXISTS orders (
     id TEXT PRIMARY KEY,
     items JSONB NOT NULL DEFAULT '[]'::jsonb,
     customer JSONB NOT NULL DEFAULT '{}'::jsonb,
+    customer_name TEXT,
+    customer_phone TEXT,
+    customer_email TEXT,
+    delivery_address TEXT,
     delivery_type TEXT DEFAULT 'Livraison à domicile',
     delivery_fee NUMERIC DEFAULT 2000,
     total NUMERIC NOT NULL DEFAULT 0,
+    total_amount NUMERIC DEFAULT 0,
     status TEXT DEFAULT 'Reçue',
     payment_method TEXT DEFAULT 'Paiement à la livraison (Arriver Payer)',
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- Assurer l'existence de toutes les colonnes requises
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS customer_name TEXT;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS customer_phone TEXT;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS customer_email TEXT;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS delivery_address TEXT;
+ALTER TABLE public.orders ADD COLUMN IF NOT EXISTS total_amount NUMERIC DEFAULT 0;
 
 -- 3. Table des Utilisateurs & Gestion des Rôles (users)
 CREATE TABLE IF NOT EXISTS users (
@@ -115,16 +127,16 @@ CREATE POLICY "products_admin_write" ON products
     FOR ALL 
     USING (
         auth.role() = 'authenticated' AND (
-            (auth.jwt() ->> 'email') IN ('admin@byafrica.com', 'adama@byafrica.com', 'adamadioume@byafrica.com')
-            OR (auth.jwt() -> 'user_metadata' ->> 'role') = 'admin'
-            OR (auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'
+            (auth.jwt() ->> 'email') IN ('admin@byafrika.com', 'admin@byafrica.com', 'adama@byafrika.com', 'adama@byafrica.com', 'adamadioume@byafrika.com', 'adamadioume@byafrica.com')
+            OR (auth.jwt() -> 'user_metadata' ->> 'role') IN ('admin', 'Fondateur')
+            OR (auth.jwt() -> 'app_metadata' ->> 'role') IN ('admin', 'Fondateur')
         )
     )
     WITH CHECK (
         auth.role() = 'authenticated' AND (
-            (auth.jwt() ->> 'email') IN ('admin@byafrica.com', 'adama@byafrica.com', 'adamadioume@byafrica.com')
-            OR (auth.jwt() -> 'user_metadata' ->> 'role') = 'admin'
-            OR (auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'
+            (auth.jwt() ->> 'email') IN ('admin@byafrika.com', 'admin@byafrica.com', 'adama@byafrika.com', 'adama@byafrica.com', 'adamadioume@byafrika.com', 'adamadioume@byafrica.com')
+            OR (auth.jwt() -> 'user_metadata' ->> 'role') IN ('admin', 'Fondateur')
+            OR (auth.jwt() -> 'app_metadata' ->> 'role') IN ('admin', 'Fondateur')
         )
     );
 
@@ -144,9 +156,9 @@ CREATE POLICY "orders_admin_all" ON orders
     FOR ALL 
     USING (
         auth.role() = 'authenticated' AND (
-            (auth.jwt() ->> 'email') IN ('admin@byafrica.com', 'adama@byafrica.com', 'adamadioume@byafrica.com')
-            OR (auth.jwt() -> 'user_metadata' ->> 'role') = 'admin'
-            OR (auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'
+            (auth.jwt() ->> 'email') IN ('admin@byafrika.com', 'admin@byafrica.com', 'adama@byafrika.com', 'adama@byafrica.com', 'adamadioume@byafrika.com', 'adamadioume@byafrica.com')
+            OR (auth.jwt() -> 'user_metadata' ->> 'role') IN ('admin', 'Fondateur')
+            OR (auth.jwt() -> 'app_metadata' ->> 'role') IN ('admin', 'Fondateur')
         )
     );
 
@@ -157,6 +169,7 @@ CREATE POLICY "orders_client_read" ON orders
     USING (
         auth.role() = 'authenticated' AND (
             customer ->> 'email' = (auth.jwt() ->> 'email')
+            OR customer_email = (auth.jwt() ->> 'email')
         )
     );
 
@@ -177,14 +190,14 @@ CREATE POLICY "messages_admin_all" ON messages
     FOR ALL 
     USING (
         auth.role() = 'authenticated' AND (
-            (auth.jwt() ->> 'email') = 'admin@byafrika.com'
+            (auth.jwt() ->> 'email') IN ('admin@byafrika.com', 'admin@byafrica.com', 'adama@byafrika.com', 'adama@byafrica.com', 'adamadioume@byafrika.com', 'adamadioume@byafrica.com')
             OR (auth.jwt() -> 'user_metadata' ->> 'role') IN ('admin', 'Fondateur')
             OR (auth.jwt() -> 'app_metadata' ->> 'role') IN ('admin', 'Fondateur')
         )
     )
     WITH CHECK (
         auth.role() = 'authenticated' AND (
-            (auth.jwt() ->> 'email') = 'admin@byafrika.com'
+            (auth.jwt() ->> 'email') IN ('admin@byafrika.com', 'admin@byafrica.com', 'adama@byafrika.com', 'adama@byafrica.com', 'adamadioume@byafrika.com', 'adamadioume@byafrica.com')
             OR (auth.jwt() -> 'user_metadata' ->> 'role') IN ('admin', 'Fondateur')
             OR (auth.jwt() -> 'app_metadata' ->> 'role') IN ('admin', 'Fondateur')
         )
@@ -206,16 +219,16 @@ CREATE POLICY "site_config_admin_write" ON site_config
     FOR ALL 
     USING (
         auth.role() = 'authenticated' AND (
-            (auth.jwt() ->> 'email') IN ('admin@byafrica.com', 'adama@byafrica.com', 'adamadioume@byafrica.com')
-            OR (auth.jwt() -> 'user_metadata' ->> 'role') = 'admin'
-            OR (auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'
+            (auth.jwt() ->> 'email') IN ('admin@byafrika.com', 'admin@byafrica.com', 'adama@byafrika.com', 'adama@byafrica.com', 'adamadioume@byafrika.com', 'adamadioume@byafrica.com')
+            OR (auth.jwt() -> 'user_metadata' ->> 'role') IN ('admin', 'Fondateur')
+            OR (auth.jwt() -> 'app_metadata' ->> 'role') IN ('admin', 'Fondateur')
         )
     )
     WITH CHECK (
         auth.role() = 'authenticated' AND (
-            (auth.jwt() ->> 'email') IN ('admin@byafrica.com', 'adama@byafrica.com', 'adamadioume@byafrica.com')
-            OR (auth.jwt() -> 'user_metadata' ->> 'role') = 'admin'
-            OR (auth.jwt() -> 'app_metadata' ->> 'role') = 'admin'
+            (auth.jwt() ->> 'email') IN ('admin@byafrika.com', 'admin@byafrica.com', 'adama@byafrika.com', 'adama@byafrica.com', 'adamadioume@byafrika.com', 'adamadioume@byafrica.com')
+            OR (auth.jwt() -> 'user_metadata' ->> 'role') IN ('admin', 'Fondateur')
+            OR (auth.jwt() -> 'app_metadata' ->> 'role') IN ('admin', 'Fondateur')
         )
     );
 
@@ -246,12 +259,16 @@ CREATE POLICY "users_admin_all" ON users
     FOR ALL 
     USING (
         auth.role() = 'authenticated' AND (
-            (auth.jwt() ->> 'email') = 'admin@byafrika.com'
+            (auth.jwt() ->> 'email') IN ('admin@byafrika.com', 'admin@byafrica.com', 'adama@byafrika.com', 'adama@byafrica.com', 'adamadioume@byafrika.com', 'adamadioume@byafrica.com')
+            OR (auth.jwt() -> 'user_metadata' ->> 'role') IN ('admin', 'Fondateur')
+            OR (auth.jwt() -> 'app_metadata' ->> 'role') IN ('admin', 'Fondateur')
         )
     )
     WITH CHECK (
         auth.role() = 'authenticated' AND (
-            (auth.jwt() ->> 'email') = 'admin@byafrika.com'
+            (auth.jwt() ->> 'email') IN ('admin@byafrika.com', 'admin@byafrica.com', 'adama@byafrika.com', 'adama@byafrica.com', 'adamadioume@byafrika.com', 'adamadioume@byafrica.com')
+            OR (auth.jwt() -> 'user_metadata' ->> 'role') IN ('admin', 'Fondateur')
+            OR (auth.jwt() -> 'app_metadata' ->> 'role') IN ('admin', 'Fondateur')
         )
     );
 
