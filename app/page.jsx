@@ -2109,19 +2109,6 @@ export default function ByAfrikaPage() {
             alt={p.name}
             onError={(e) => { e.target.src = '/tshirt-byafrika.jpg'; }}
           />
-          <button
-            type="button"
-            className="btn-card-expand"
-            title="Voir en plein écran"
-            aria-label="Voir en plein écran"
-            onClick={(e) => {
-              e.stopPropagation();
-              setFullscreenProduct(p);
-              setIsImageZoomed(false);
-            }}
-          >
-            <i className="fa-solid fa-expand" />
-          </button>
         </div>
         <div className="product-card-info">
           <span className="product-card-genre">{p.category || 'Vêtement'}</span>

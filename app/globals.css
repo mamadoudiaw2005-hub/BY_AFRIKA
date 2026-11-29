@@ -5491,52 +5491,6 @@ section {
   overflow: hidden;
 }
 
-.btn-card-expand {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: rgba(17, 17, 17, 0.75);
-  backdrop-filter: blur(4px);
-  color: #dfba5c;
-  border: 1px solid rgba(223, 186, 92, 0.4);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.95rem;
-  cursor: pointer;
-  opacity: 0;
-  transform: scale(0.85);
-  transition: all 0.25s ease;
-  z-index: 4;
-}
-
-.product-card:hover .btn-card-expand,
-.product-card-img-wrapper:hover .btn-card-expand {
-  opacity: 1;
-  transform: scale(1);
-}
-
-@media (max-width: 768px) {
-  .btn-card-expand {
-    opacity: 0.95;
-    transform: scale(1);
-    top: 8px;
-    right: 8px;
-    width: 34px;
-    height: 34px;
-  }
-}
-
-.btn-card-expand:hover {
-  background: #dfba5c;
-  color: #111111;
-  transform: scale(1.1);
-  box-shadow: 0 4px 12px rgba(223, 186, 92, 0.4);
-}
-
 /* Bouton Plein Écran dans la fiche produit */
 .btn-modal-fullscreen {
   position: absolute;
