@@ -38,6 +38,8 @@ export default function ByAfrikaPage() {
   const [checkoutPhoneError, setCheckoutPhoneError] = useState('');
   const [checkoutPhoneOperator, setCheckoutPhoneOperator] = useState(null);
   const [confirmedOrder, setConfirmedOrder] = useState(null);
+  const [guestOrderQuery, setGuestOrderQuery] = useState('');
+  const [guestOrderSearched, setGuestOrderSearched] = useState(false);
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authTab, setAuthTab] = useState('login'); // 'login' | 'register'
@@ -70,6 +72,7 @@ export default function ByAfrikaPage() {
   const [adminSubTab, setAdminSubTab] = useState('messages'); // messages | roles
   const [toastMessage, setToastMessage] = useState('');
   const [cookieConsent, setCookieConsent] = useState(false);
+  const [supabaseSessionActive, setSupabaseSessionActive] = useState(true);
 
   // Formulaires Admin
   const [editingProduct, setEditingProduct] = useState(null);
@@ -184,7 +187,7 @@ export default function ByAfrikaPage() {
   // Garde de navigation pour les collaborateurs aux accès limités
   useEffect(() => {
     if (activePage === 'admin') {
-      const canAccessCurrent = 
+      const canAccessCurrent =
         (adminTab === 'dashboard' && userPerms.dashboard) ||
         (adminTab === 'produits' && userPerms.products) ||
         (adminTab === 'commandes' && userPerms.orders) ||
@@ -223,7 +226,7 @@ export default function ByAfrikaPage() {
         localStorage.removeItem('byafrika_user');
         localStorage.removeItem('byafrika_admin_last_active');
         localStorage.removeItem('byafrika_admin_left_at');
-        supabase.auth.signOut().catch(() => {});
+        supabase.auth.signOut().catch(() => { });
       } catch (e) { }
       setUser(null);
       setActivePage('accueil');
@@ -293,7 +296,7 @@ export default function ByAfrikaPage() {
     // Nettoyer immédiatement l'URL de tout jeton ou fragment OAuth/Supabase pour que le lien copié soit toujours neutre
     if (typeof window !== 'undefined' && (window.location.hash.includes('access_token') || window.location.hash.includes('token=') || window.location.search.includes('code='))) {
       setTimeout(() => {
-        try { window.history.replaceState({}, document.title, window.location.pathname); } catch (e) {}
+        try { window.history.replaceState({}, document.title, window.location.pathname); } catch (e) { }
       }, 50);
     }
 
@@ -310,7 +313,7 @@ export default function ByAfrikaPage() {
           const parsed = JSON.parse(savedUser);
           const parsedEmail = (parsed.email || '').toLowerCase().trim();
           let currentUsersList = [];
-          try { currentUsersList = JSON.parse(localStorage.getItem('byafrika_users') || '[]'); } catch (e) {}
+          try { currentUsersList = JSON.parse(localStorage.getItem('byafrika_users') || '[]'); } catch (e) { }
           const teamUser = currentUsersList.find(u => (u.email || '').toLowerCase().trim() === parsedEmail);
           const role = teamUser?.role || parsed.role;
           const isStaff = isFounderAdminEmail(parsedEmail) || isStaffRole(role);
@@ -327,7 +330,7 @@ export default function ByAfrikaPage() {
                 localStorage.removeItem('byafrika_admin_hash');
                 localStorage.removeItem('byafrika_admin_left_at');
                 localStorage.removeItem('byafrika_admin_last_active');
-                supabase.auth.signOut().catch(() => {});
+                supabase.auth.signOut().catch(() => { });
                 setUser(null);
                 return;
               }
@@ -340,7 +343,7 @@ export default function ByAfrikaPage() {
               }
               // Pour les administrateurs et collaborateurs de l'équipe créés
               let teamCredentials = {};
-              try { teamCredentials = JSON.parse(localStorage.getItem('byafrika_team_passwords') || '{}'); } catch (e) {}
+              try { teamCredentials = JSON.parse(localStorage.getItem('byafrika_team_passwords') || '{}'); } catch (e) { }
               const expectedHash = teamUser?.password_hash || teamCredentials[parsedEmail];
               if (!expectedHash || !teamUser) {
                 localStorage.removeItem('byafrika_user');
@@ -354,7 +357,7 @@ export default function ByAfrikaPage() {
             try {
               leftAt = localStorage.getItem('byafrika_admin_left_at');
               lastActive = localStorage.getItem('byafrika_admin_last_active');
-            } catch (e) {}
+            } catch (e) { }
             const refTime = leftAt ? Number(leftAt) : (lastActive ? Number(lastActive) : null);
             const now = Date.now();
 
@@ -363,7 +366,7 @@ export default function ByAfrikaPage() {
               localStorage.removeItem('byafrika_user');
               localStorage.removeItem('byafrika_admin_left_at');
               localStorage.removeItem('byafrika_admin_last_active');
-              supabase.auth.signOut().catch(() => {});
+              supabase.auth.signOut().catch(() => { });
               setUser(null);
               // La session admin est purgée, ne pas restaurer
               return;
@@ -517,6 +520,13 @@ export default function ByAfrikaPage() {
 
         // SÉCURITÉ ABSOLUE : Google OAuth ne donne JAMAIS accès à l'Espace Admin !
         // L'accès Administrateur requiert obligatoirement le mot de passe administrateur sécurisé.
+        const uEmail = (u.email || '').toLowerCase().trim();
+        const storedHash = typeof window !== 'undefined' ? localStorage.getItem('byafrika_admin_hash') : null;
+        const isVerifiedEmailFounder = !isGoogleOrOAuth && isFounderAdminEmail(uEmail) && storedHash && ADMIN_SECURITY_HASHES.includes(storedHash);
+        if (isVerifiedEmailFounder) {
+          setSupabaseSessionActive(true);
+          return;
+        }
         const resolvedUser = {
           id: u.id,
           name: fullName,
@@ -557,7 +567,12 @@ export default function ByAfrikaPage() {
   // Remonter systématiquement tout en haut de page à chaque changement de page
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-  }, [activePage]);
+    if (activePage === 'admin') {
+      supabase.auth.getSession().then(({ data }) => {
+        setSupabaseSessionActive(Boolean(data?.session?.user));
+      }).catch(() => setSupabaseSessionActive(false));
+    }
+  }, [activePage, user]);
 
   // Sauvegarder panier, produits et commandes
   useEffect(() => {
@@ -711,12 +726,39 @@ export default function ByAfrikaPage() {
           if (isHashMatch) {
             try { localStorage.setItem('byafrika_admin_hash', inputHash); } catch (e) { }
 
+            // Tenter d'établir une vraie session Supabase Auth pour que les écritures RLS (produits, config...) passent
+            let hasCloudSession = false;
+            let cloudUserId = 'usr_founder_adama';
+            try {
+              const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
+                email: userEmail,
+                password: pwd
+              });
+              if (!signInErr && signInData?.session) {
+                hasCloudSession = true;
+                cloudUserId = signInData.user?.id || cloudUserId;
+              } else {
+                const { data: signUpData } = await supabase.auth.signUp({
+                  email: userEmail,
+                  password: pwd,
+                  options: { data: { full_name: 'Adama Dioume (Fondateur)', role: 'Fondateur' } }
+                });
+                if (signUpData?.session) {
+                  hasCloudSession = true;
+                  cloudUserId = signUpData.user?.id || cloudUserId;
+                }
+              }
+            } catch (cloudAuthErr) {
+              console.warn('Notice session Supabase Fondateur:', cloudAuthErr);
+            }
+            setSupabaseSessionActive(hasCloudSession);
+
             const adminUser = {
-              id: 'usr_founder_adama',
+              id: cloudUserId,
               name: 'Adama Dioume (Fondateur)',
               email: userEmail,
               role: 'Fondateur',
-              provider: 'founder_passkey'
+              provider: hasCloudSession ? 'supabase' : 'founder_passkey'
             };
 
             try {
@@ -886,7 +928,7 @@ export default function ByAfrikaPage() {
           try {
             localStorage.setItem('byafrika_otp_pending', email);
             localStorage.removeItem('byafrika_user');
-          } catch (e) {}
+          } catch (e) { }
           setUser(null);
           setOtpEmail(email);
           setOtpUserName(nameInput);
@@ -972,7 +1014,7 @@ export default function ByAfrikaPage() {
       }
 
       // Code validé avec succès : Lever le verrouillage OTP !
-      try { localStorage.removeItem('byafrika_otp_pending'); } catch (e) {}
+      try { localStorage.removeItem('byafrika_otp_pending'); } catch (e) { }
       const verifiedUser = {
         id: verifyRes.data?.user?.id || `usr_${Date.now()}`,
         name: otpUserName || verifyRes.data?.user?.user_metadata?.full_name || otpEmail.split('@')[0],
@@ -1089,6 +1131,7 @@ export default function ByAfrikaPage() {
 
         const pwdHash = await hashPasswordSha256(pwd);
         try { localStorage.setItem('byafrika_admin_hash', pwdHash); } catch (e) { }
+        setSupabaseSessionActive(true);
         setUser(adminUser);
         localStorage.setItem('byafrika_user', JSON.stringify(adminUser));
         localStorage.setItem('byafrika_admin_last_active', Date.now().toString());
@@ -1108,12 +1151,30 @@ export default function ByAfrikaPage() {
         if (isHashMatch) {
           try { localStorage.setItem('byafrika_admin_hash', inputHash); } catch (e) { }
 
+          // Si signInWithPassword a échoué (compte Fondateur pas encore créé dans Supabase Auth), tenter signUp automatique
+          let hasCloudSession = false;
+          let cloudUserId = 'usr_founder_adama';
+          try {
+            const { data: signUpData } = await supabase.auth.signUp({
+              email: userEmail,
+              password: pwd,
+              options: { data: { full_name: 'Adama Dioume (Fondateur)', role: 'Fondateur' } }
+            });
+            if (signUpData?.session) {
+              hasCloudSession = true;
+              cloudUserId = signUpData.user?.id || cloudUserId;
+            }
+          } catch (signUpErr) {
+            console.warn('Notice création session Supabase Fondateur:', signUpErr);
+          }
+          setSupabaseSessionActive(hasCloudSession);
+
           const adminUser = {
-            id: 'usr_founder_adama',
+            id: cloudUserId,
             name: 'Adama Dioume (Fondateur)',
             email: userEmail,
             role: 'Fondateur',
-            provider: 'founder_passkey'
+            provider: hasCloudSession ? 'supabase' : 'founder_passkey'
           };
 
           // Synchroniser le profil Fondateur dans la table users Supabase
@@ -1589,6 +1650,9 @@ export default function ByAfrikaPage() {
 
     const isFeatured = fd.get('featured') === 'on' || fd.get('featured') === 'true' || !editingProduct;
 
+    const rawStock = fd.get('stock');
+    const parsedStock = rawStock !== null && rawStock !== '' && Number.isFinite(Number(rawStock)) ? Number(rawStock) : 25;
+
     const prodData = {
       id: editingProduct?.id || `prod_${Date.now()}`,
       name: fd.get('name') || 'Article BY_AFRIKA',
@@ -1599,22 +1663,20 @@ export default function ByAfrikaPage() {
       image: chosenImage,
       sizes: chosenSizes,
       colors: chosenColors,
-      stock: Number(fd.get('stock')) || 25,
+      stock: parsedStock,
       featured: isFeatured
     };
 
+    const isEditing = Boolean(editingProduct);
     let updatedProducts;
-    if (editingProduct) {
+    if (isEditing) {
       updatedProducts = products.map(p => p.id === editingProduct.id ? prodData : p);
-      setProducts(updatedProducts);
-      showToast('Vêtement mis à jour avec succès.');
     } else {
       updatedProducts = [prodData, ...products];
-      setProducts(updatedProducts);
-      showToast('Nouveau vêtement ajouté avec succès au catalogue et en boutique !');
     }
+    setProducts(updatedProducts);
 
-    // Persistance immédiate et garantie en stockage local
+    // Persistance immédiate en stockage local
     try {
       localStorage.setItem('byafrika_products', JSON.stringify(updatedProducts));
       // Si l'article avait été marqué supprimé, on le retire du registre des supprimés
@@ -1626,11 +1688,32 @@ export default function ByAfrikaPage() {
       console.warn('Erreur sauvegarde locale produits:', err);
     }
 
-    // Synchronisation Cloud Supabase
+    // Synchronisation Cloud Supabase avec vérification stricte des erreurs
+    let supabaseSaved = false;
+    let supabaseErrorMsg = '';
     try {
-      await supabase.from('products').upsert([prodData]);
+      const { error: dbError } = await supabase.from('products').upsert([prodData]);
+      if (dbError) {
+        console.error('Erreur Supabase upsert produit:', dbError);
+        const isRlsOrAuth = dbError.code === '42501' || dbError.code === 'PGRST301' || (dbError.message || '').toLowerCase().includes('row-level security') || (dbError.message || '').toLowerCase().includes('permission');
+        if (isRlsOrAuth) {
+          setSupabaseSessionActive(false);
+          supabaseErrorMsg = "Supabase a refusé l'enregistrement (session cloud non authentifiée ou droits RLS). Déconnectez-vous puis reconnectez-vous à l'Espace Admin.";
+        } else {
+          supabaseErrorMsg = `Erreur Supabase : ${dbError.message}`;
+        }
+      } else {
+        supabaseSaved = true;
+      }
     } catch (e) {
-      console.warn('Erreur synchronisation Supabase produit:', e);
+      console.error('Erreur réseau synchronisation Supabase produit:', e);
+      supabaseErrorMsg = 'Erreur réseau lors de la synchronisation avec Supabase.';
+    }
+
+    if (supabaseSaved) {
+      showToast(isEditing ? 'Vêtement mis à jour et enregistré sur Supabase !' : 'Nouveau vêtement enregistré sur Supabase et publié en boutique !');
+    } else {
+      showToast(`Attention : ${supabaseErrorMsg} (Sauvegardé uniquement sur cet appareil pour l'instant).`, true);
     }
 
     setShowProductFormModal(false);
@@ -1652,9 +1735,17 @@ export default function ByAfrikaPage() {
         }
       } catch (e) { }
       try {
-        await supabase.from('products').delete().eq('id', id);
-      } catch (e) { }
-      showToast('Produit retiré du catalogue définitivement.');
+        const { error: delError } = await supabase.from('products').delete().eq('id', id);
+        if (delError) {
+          console.error('Erreur Supabase suppression produit:', delError);
+          showToast(`Suppression locale uniquement — Erreur Supabase : ${delError.message}`, true);
+          return;
+        }
+      } catch (e) {
+        showToast('Suppression locale uniquement — Erreur réseau Supabase.', true);
+        return;
+      }
+      showToast('Produit retiré du catalogue et de Supabase définitivement.');
     }
   };
 
@@ -1914,13 +2005,13 @@ export default function ByAfrikaPage() {
       const sanitizedPermissions = isFounderTarget
         ? { dashboard: true, products: true, orders: true, messages: true, config: true, roles: true }
         : {
-            dashboard: Boolean(rolePermissions.dashboard),
-            products: Boolean(rolePermissions.products),
-            orders: Boolean(rolePermissions.orders),
-            messages: Boolean(rolePermissions.messages),
-            config: false,
-            roles: false
-          };
+          dashboard: Boolean(rolePermissions.dashboard),
+          products: Boolean(rolePermissions.products),
+          orders: Boolean(rolePermissions.orders),
+          messages: Boolean(rolePermissions.messages),
+          config: false,
+          roles: false
+        };
 
       let hashedPwd = editingUser?.password_hash || undefined;
       if (password) {
@@ -1929,7 +2020,7 @@ export default function ByAfrikaPage() {
           const teamPasswords = JSON.parse(localStorage.getItem('byafrika_team_passwords') || '{}');
           teamPasswords[email] = hashedPwd;
           localStorage.setItem('byafrika_team_passwords', JSON.stringify(teamPasswords));
-        } catch (e) {}
+        } catch (e) { }
       }
 
       const updatedUser = {
@@ -1961,7 +2052,7 @@ export default function ByAfrikaPage() {
       setUsersList(prev => {
         const filtered = prev.filter(u => u.id !== userId && (u.email || '').toLowerCase().trim() !== email);
         const updated = [...filtered, updatedUser];
-        try { localStorage.setItem('byafrika_users', JSON.stringify(updated)); } catch (e) {}
+        try { localStorage.setItem('byafrika_users', JSON.stringify(updated)); } catch (e) { }
         return updated;
       });
 
@@ -1969,7 +2060,7 @@ export default function ByAfrikaPage() {
       if (user && (user.email || '').toLowerCase().trim() === email) {
         const syncCurrent = { ...user, role: updatedUser.role, permissions: updatedUser.permissions };
         setUser(syncCurrent);
-        try { localStorage.setItem('byafrika_user', JSON.stringify(syncCurrent)); } catch (e) {}
+        try { localStorage.setItem('byafrika_user', JSON.stringify(syncCurrent)); } catch (e) { }
       }
 
       setShowAddUserModal(false);
@@ -1996,13 +2087,13 @@ export default function ByAfrikaPage() {
 
     setUsersList(prev => {
       const updated = prev.filter(u => u.id !== userId && (u.email || '').toLowerCase().trim() !== emailLower);
-      try { localStorage.setItem('byafrika_users', JSON.stringify(updated)); } catch (e) {}
+      try { localStorage.setItem('byafrika_users', JSON.stringify(updated)); } catch (e) { }
       return updated;
     });
 
     try {
       await supabase.from('users').delete().eq('id', userId);
-    } catch (e) {}
+    } catch (e) { }
 
     showToast(`Rôle et accès supprimés pour ${userEmail}.`);
   };
@@ -2262,11 +2353,9 @@ export default function ByAfrikaPage() {
                   type="button"
                   id="account-btn"
                   className="action-btn-pill"
-                  aria-label="Mon compte"
+                  aria-label="Espace Client & Suivi"
                   onClick={() => {
-                    if (!user) {
-                      setAuthModalOpen(true);
-                    } else if (isUserAdmin) {
+                    if (isUserAdmin) {
                       setActivePage('admin');
                     } else {
                       setActivePage('compte');
@@ -2274,7 +2363,7 @@ export default function ByAfrikaPage() {
                   }}
                 >
                   <i className="fa-solid fa-user" />
-                  <span id="account-btn-label">{user ? user.name : 'Se connecter'}</span>
+                  <span id="account-btn-label">{user ? user.name : 'Espace Client'}</span>
                 </button>
               </div>
             </div>
@@ -2288,27 +2377,27 @@ export default function ByAfrikaPage() {
               <a href="#" onClick={(e) => { e.preventDefault(); setActivePage('hommes'); setMobileMenuOpen(false); }}>Hommes</a>
               <a href="#" onClick={(e) => { e.preventDefault(); setActivePage('femmes'); setMobileMenuOpen(false); }}>Femmes</a>
               <a href="#" onClick={(e) => { e.preventDefault(); setActivePage('apropos'); setMobileMenuOpen(false); }}>À propos</a>
-              <a href="#" onClick={(e) => { e.preventDefault(); if (!user) setAuthModalOpen(true); else if (isUserAdmin) setActivePage('admin'); else setActivePage('compte'); setMobileMenuOpen(false); }}>
-                <i className="fa-solid fa-user" /> {user ? user.name : 'Mon Compte / Connexion'}
+              <a href="#" onClick={(e) => { e.preventDefault(); if (isUserAdmin) setActivePage('admin'); else setActivePage('compte'); setMobileMenuOpen(false); }}>
+                <i className="fa-solid fa-user" /> {user ? user.name : 'Espace Client & Suivi de commande'}
               </a>
-              {user && (
-                <a
-                  href="#"
-                  onClick={(e) => { e.preventDefault(); handleLogout(); setMobileMenuOpen(false); }}
-                  style={{
-                    color: '#ef4444',
-                    fontWeight: 700,
-                    borderTop: '1px solid rgba(255,255,255,0.12)',
-                    marginTop: 8,
-                    paddingTop: 12,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8
-                  }}
-                >
-                  <i className="fa-solid fa-arrow-right-from-bracket" /> Déconnexion
-                </a>
-              )}
+                {user && (
+                  <a
+                    href="#"
+                    onClick={(e) => { e.preventDefault(); handleLogout(); setMobileMenuOpen(false); }}
+                    style={{
+                      color: '#ef4444',
+                      fontWeight: 700,
+                      borderTop: '1px solid rgba(255,255,255,0.12)',
+                      marginTop: 8,
+                      paddingTop: 12,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8
+                    }}
+                  >
+                    <i className="fa-solid fa-arrow-right-from-bracket" /> Déconnexion
+                  </a>
+                )}
             </div>
           )}
 
@@ -2782,2924 +2871,3030 @@ export default function ByAfrikaPage() {
             <section id="page-compte" className="page active">
               <div className="container">
                 {!user ? (
-                  <div style={{ textAlign: 'center', padding: '60px 20px', background: '#fff', borderRadius: 16, border: '1px solid var(--border-color)', maxWidth: 520, margin: '40px auto', boxShadow: '0 10px 30px rgba(0,0,0,0.04)' }}>
-                    <div style={{ width: 68, height: 68, background: 'rgba(223, 186, 92, 0.12)', color: 'var(--color-gold)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.9rem', margin: '0 auto 20px' }}>
-                      <i className="fa-solid fa-user-lock" />
-                    </div>
-                    <h2 style={{ fontSize: '1.6rem', marginBottom: 12 }}>Mon Espace Personnel</h2>
-                    <p style={{ color: 'var(--text-secondary)', marginBottom: 26, fontSize: '0.95rem', lineHeight: 1.6 }}>
-                      Connectez-vous ou créez votre compte pour suivre vos commandes en temps réel, consulter votre historique et gérer vos informations.
-                    </p>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => setAuthModalOpen(true)}
-                      style={{ padding: '14px 32px', fontSize: '1rem', fontWeight: 700, borderRadius: 8, display: 'inline-flex', alignItems: 'center', gap: 10 }}
-                    >
-                      <i className="fa-solid fa-right-to-bracket" /> Se connecter / Créer un compte
-                    </button>
-                  </div>
-                ) : (
-                  <>
-                    <div className="compte-header-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, paddingBottom: 16, borderBottom: '1px solid var(--border-color)', flexWrap: 'wrap', gap: 12 }}>
-                      <div>
-                        <h1 style={{ marginBottom: 4, fontSize: '1.8rem' }}>Mon Compte</h1>
-                        <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-                          Bonjour <strong>{user?.name || 'Client'}</strong>, bienvenue dans votre espace personnel.
-                        </p>
-                      </div>
-                      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                        {isUserAdmin && (
+                      <div style={{ maxWidth: 680, margin: '20px auto 40px' }}>
+                        {/* Carte 1 : Suivi de commande SANS COMPTE (Direct & Gratuit) */}
+                        <div style={{ background: '#fff', borderRadius: 16, border: '1px solid var(--border-color)', padding: '32px 28px', marginBottom: 24, boxShadow: '0 4px 20px rgba(0,0,0,0.03)' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16 }}>
+                            <div style={{ width: 48, height: 48, background: 'rgba(223, 186, 92, 0.15)', color: 'var(--color-gold)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.4rem' }}>
+                              <i className="fa-solid fa-truck-fast" />
+                            </div>
+                            <div>
+                              <h2 style={{ fontSize: '1.35rem', margin: '0 0 4px 0' }}>Suivre ma commande en direct</h2>
+                              <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
+                                Pas besoin de compte ! Entrez simplement votre numéro de téléphone ou votre N° de commande.
+                              </p>
+                            </div>
+                          </div>
+
+                          <div style={{ display: 'flex', gap: 10, marginTop: 18, flexWrap: 'wrap' }}>
+                            <input
+                              type="text"
+                              className="form-input"
+                              placeholder="Ex : 77 123 45 67 ou CMD-..."
+                              value={guestOrderQuery}
+                              onChange={(e) => {
+                                setGuestOrderQuery(e.target.value);
+                                setGuestOrderSearched(false);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  setGuestOrderSearched(true);
+                                }
+                              }}
+                              style={{ flex: 1, minWidth: 200, padding: '12px 14px' }}
+                            />
+                            <button
+                              type="button"
+                              className="btn btn-primary"
+                              onClick={() => setGuestOrderSearched(true)}
+                              style={{ padding: '12px 22px', fontWeight: 700, borderRadius: 8, display: 'inline-flex', alignItems: 'center', gap: 8 }}
+                            >
+                              <i className="fa-solid fa-magnifying-glass" /> Rechercher
+                            </button>
+                          </div>
+
+                          {/* Résultats de recherche commande invité */}
+                          {guestOrderSearched && (
+                            <div style={{ marginTop: 22, borderTop: '1px solid #eee', paddingTop: 18 }}>
+                              {(() => {
+                                const searchClean = guestOrderQuery.toLowerCase().replace(/[^a-z0-9]/g, '');
+                                const guestResults = searchClean ? orders.filter(o => {
+                                  const oId = (o.id || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                                  const oPhone = (o.customer?.phone || o.customer_phone || '').replace(/[^0-9]/g, '');
+                                  const oEmail = (o.customer?.email || o.customer_email || '').toLowerCase().trim();
+                                  return (oId && oId.includes(searchClean)) ||
+                                    (oPhone && (oPhone.includes(searchClean) || searchClean.includes(oPhone))) ||
+                                    (oEmail && oEmail.includes(guestOrderQuery.toLowerCase().trim()));
+                                }) : [];
+
+                                if (!searchClean) {
+                                  return <p style={{ color: '#ef4444', fontSize: '0.88rem', margin: 0 }}>Veuillez saisir votre numéro de téléphone ou votre numéro de commande.</p>;
+                                }
+
+                                if (guestResults.length === 0) {
+                                  return (
+                                    <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: 14, color: '#991b1b', fontSize: '0.9rem' }}>
+                                      <i className="fa-solid fa-circle-exclamation" style={{ marginRight: 6 }} />
+                                      Aucune commande trouvée pour <strong>« {guestOrderQuery} »</strong>. Vérifiez votre numéro ou contactez-nous directement sur WhatsApp.
+                                    </div>
+                                  );
+                                }
+
+                                return (
+                                  <div>
+                                    <h3 style={{ fontSize: '1.05rem', marginBottom: 12, color: '#166534' }}>
+                                      <i className="fa-solid fa-circle-check" style={{ marginRight: 6 }} />
+                                      {guestResults.length} commande(s) trouvée(s) :
+                                    </h3>
+                                    <div className="orders-list">
+                                      {guestResults.map(o => (
+                                        <div key={o.id} className="order-card" style={{ background: '#f8fafc', border: '1px solid #cbd5e1', padding: 18, borderRadius: 10, marginBottom: 14 }}>
+                                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
+                                            <div>
+                                              <strong style={{ fontSize: '1rem' }}>N° {o.id}</strong>
+                                              <span className="badge-type" style={{ marginLeft: 10, background: '#dfba5c', color: '#111', fontWeight: 700, padding: '3px 10px', borderRadius: 20 }}>
+                                                {o.status || 'Reçue'}
+                                              </span>
+                                            </div>
+                                            <span style={{ fontSize: '0.85rem', color: '#64748b' }}>
+                                              {new Date(o.createdAt).toLocaleDateString('fr-FR')}
+                                            </span>
+                                          </div>
+                                          <p style={{ margin: '4px 0', fontSize: '0.88rem', color: '#475569' }}>
+                                            <strong>Client :</strong> {o.customer?.name || o.customer_name || 'Client'} ({o.customer?.phone || o.customer_phone || ''})
+                                          </p>
+                                          <p style={{ margin: '4px 0', fontSize: '0.88rem', color: '#475569' }}>
+                                            <strong>Livraison :</strong> {o.deliveryType || o.delivery_type || 'Livraison à domicile'} — {o.customer?.address || o.delivery_address || 'Dakar'}
+                                          </p>
+                                          <p style={{ margin: '8px 0 0', fontWeight: 700, color: '#0f172a', fontSize: '1rem' }}>
+                                            Total à payer : {formatPrice(o.total || o.total_amount || 0)}
+                                          </p>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                );
+                              })()}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Carte 2 : Compte Client OPTIONNEL */}
+                        <div style={{ background: '#fafaf9', borderRadius: 16, border: '1px dashed #d6d3d1', padding: '24px 28px', textAlign: 'center' }}>
+                          <span style={{ display: 'inline-block', background: '#e7e5e4', color: '#44403c', fontSize: '0.78rem', fontWeight: 700, padding: '3px 10px', borderRadius: 20, textTransform: 'uppercase', marginBottom: 10, letterSpacing: '0.05em' }}>
+                            Optionnel
+                          </span>
+                          <h3 style={{ fontSize: '1.2rem', margin: '0 0 6px 0' }}>Vous souhaitez créer un compte ?</h3>
+                          <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', margin: '0 auto 18px', maxWidth: 440 }}>
+                            La création de compte est 100 % facultative. Elle vous permet simplement de mémoriser vos adresses pour vos prochaines commandes.
+                          </p>
                           <button
                             type="button"
-                            className="btn btn-primary"
-                            onClick={() => setActivePage('admin')}
-                            style={{
-                              backgroundColor: '#111',
-                              color: '#dfba5c',
-                              borderColor: '#dfba5c',
-                              padding: '10px 18px',
-                              fontWeight: 700,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 8
-                            }}
+                            className="btn btn-outline"
+                            onClick={() => setAuthModalOpen(true)}
+                            style={{ padding: '10px 24px', fontSize: '0.92rem', fontWeight: 600, borderRadius: 8, display: 'inline-flex', alignItems: 'center', gap: 8, borderColor: '#a8a29e' }}
                           >
-                            <i className="fa-solid fa-shield-halved" /> Espace Administrateur
+                            <i className="fa-solid fa-user-plus" /> Se connecter / Créer un compte (Facultatif)
                           </button>
+                        </div>
+                      </div>
+                      ) : (
+                      <>
+                        <div className="compte-header-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, paddingBottom: 16, borderBottom: '1px solid var(--border-color)', flexWrap: 'wrap', gap: 12 }}>
+                          <div>
+                            <h1 style={{ marginBottom: 4, fontSize: '1.8rem' }}>Mon Compte</h1>
+                            <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
+                              Bonjour <strong>{user?.name || 'Client'}</strong>, bienvenue dans votre espace personnel.
+                            </p>
+                          </div>
+                          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                            {isUserAdmin && (
+                              <button
+                                type="button"
+                                className="btn btn-primary"
+                                onClick={() => setActivePage('admin')}
+                                style={{
+                                  backgroundColor: '#111',
+                                  color: '#dfba5c',
+                                  borderColor: '#dfba5c',
+                                  padding: '10px 18px',
+                                  fontWeight: 700,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 8
+                                }}
+                              >
+                                <i className="fa-solid fa-shield-halved" /> Espace Administrateur
+                              </button>
+                            )}
+                            <button type="button" className="btn btn-outline" onClick={handleLogout} style={{ color: '#ef4444', borderColor: 'rgba(239,68,68,0.5)' }}>
+                              <i className="fa-solid fa-arrow-right-from-bracket" /> Déconnexion
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Hub de Contrôle Administrateur (Directement accessible) */}
+                        {isUserAdmin && (
+                          <div className="admin-quick-hub" style={{ background: '#111', border: '2px solid #dfba5c', borderRadius: 12, padding: '24px', marginBottom: 28, color: '#fff' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16, marginBottom: 18, borderBottom: '1px solid rgba(223, 186, 92, 0.3)', paddingBottom: 14 }}>
+                              <div>
+                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#dfba5c', fontWeight: 800, fontSize: '0.85rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                                  <i className="fa-solid fa-crown" /> Direction & Gestion BY_AFRIKA
+                                </span>
+                                <h2 style={{ color: '#ffffff', margin: '6px 0 2px 0', fontSize: '1.4rem' }}>
+                                  Panneau de Contrôle Administrateur
+                                </h2>
+                                <p style={{ color: '#aaa', margin: 0, fontSize: '0.9rem' }}>
+                                  {userPerms.products && userPerms.orders && userPerms.config
+                                    ? "Vous disposez des droits complets d'administration : catalogue de vêtements, commandes clients, réclamations et configuration."
+                                    : `Espace de gestion avec accès limités : ${user?.role || 'Collaborateur'}.`}
+                                </p>
+                              </div>
+                              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                                {userPerms.products && (
+                                  <button
+                                    type="button"
+                                    className="btn btn-primary"
+                                    onClick={openAddProductModal}
+                                    style={{
+                                      padding: '12px 20px',
+                                      fontSize: '0.92rem',
+                                      fontWeight: 700,
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: 8,
+                                      backgroundColor: '#dfba5c',
+                                      color: '#111',
+                                      border: 'none',
+                                      borderRadius: 8
+                                    }}
+                                  >
+                                    <i className="fa-solid fa-plus-circle" /> + Ajouter un Vêtement
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className="btn btn-outline"
+                                  onClick={() => setActivePage('admin')}
+                                  style={{
+                                    padding: '12px 20px',
+                                    fontSize: '0.92rem',
+                                    fontWeight: 700,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 8,
+                                    color: '#fff',
+                                    borderColor: '#dfba5c',
+                                    borderRadius: 8
+                                  }}
+                                >
+                                  <i className="fa-solid fa-gauge-high" /> Ouvrir l'Espace Admin
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Raccourcis directs vers les contrôles autorisés */}
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+                              {userPerms.dashboard && (
+                                <button
+                                  type="button"
+                                  className="btn btn-outline"
+                                  onClick={() => { setAdminTab('dashboard'); setActivePage('admin'); }}
+                                  style={{ color: '#fff', borderColor: '#444', justifyContent: 'flex-start', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8 }}
+                                >
+                                  <i className="fa-solid fa-chart-line" style={{ color: '#dfba5c' }} /> Tableau de bord
+                                </button>
+                              )}
+                              {userPerms.products && (
+                                <button
+                                  type="button"
+                                  className="btn btn-outline"
+                                  onClick={() => { setAdminTab('produits'); setActivePage('admin'); }}
+                                  style={{ color: '#fff', borderColor: '#444', justifyContent: 'flex-start', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8 }}
+                                >
+                                  <i className="fa-solid fa-shirt" style={{ color: '#dfba5c' }} /> Gérer les Produits ({products.length})
+                                </button>
+                              )}
+                              {userPerms.orders && (
+                                <button
+                                  type="button"
+                                  className="btn btn-outline"
+                                  onClick={() => { setAdminTab('commandes'); setActivePage('admin'); }}
+                                  style={{ color: '#fff', borderColor: '#444', justifyContent: 'flex-start', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8 }}
+                                >
+                                  <i className="fa-solid fa-box" style={{ color: '#dfba5c' }} /> Commandes Clients ({orders.length})
+                                </button>
+                              )}
+                              {userPerms.messages && (
+                                <button
+                                  type="button"
+                                  className="btn btn-outline"
+                                  onClick={() => { setAdminTab('messages'); setActivePage('admin'); }}
+                                  style={{ color: '#fff', borderColor: '#444', justifyContent: 'flex-start', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8 }}
+                                >
+                                  <i className="fa-solid fa-headset" style={{ color: '#dfba5c' }} /> Messages & SAV ({messages.length})
+                                </button>
+                              )}
+                              {userPerms.config && (
+                                <button
+                                  type="button"
+                                  className="btn btn-outline"
+                                  onClick={() => { setAdminTab('config'); setActivePage('admin'); }}
+                                  style={{ color: '#fff', borderColor: '#444', justifyContent: 'flex-start', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8 }}
+                                >
+                                  <i className="fa-solid fa-gear" style={{ color: '#dfba5c' }} /> Configuration & Réseaux
+                                </button>
+                              )}
+                            </div>
+                          </div>
                         )}
+
+                        <div className="compte-content">
+                          {(() => {
+                            const userEmail = (user?.email || '').toLowerCase().trim();
+                            const userPhone = (user?.phone || '').trim();
+                            const myOrders = (user && (userEmail || userPhone))
+                              ? orders.filter(o => {
+                                const orderEmail = (o.customer?.email || o.customer_email || '').toLowerCase().trim();
+                                const orderPhone = (o.customer?.phone || o.customer_phone || '').trim();
+                                const matchesEmail = userEmail && orderEmail && userEmail === orderEmail;
+                                const matchesPhone = userPhone && orderPhone && userPhone === orderPhone;
+                                return matchesEmail || matchesPhone;
+                              })
+                              : [];
+
+                            return (
+                              <>
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, flexWrap: 'wrap', gap: 12 }}>
+                                  <h2 style={{ margin: 0 }}>Historique de mes commandes</h2>
+                                  {myOrders.length > 0 && (
+                                    <button
+                                      type="button"
+                                      className="btn btn-outline"
+                                      onClick={handleClearUserOrderHistory}
+                                      style={{
+                                        color: '#ef4444',
+                                        borderColor: 'rgba(239, 68, 68, 0.4)',
+                                        fontSize: '0.82rem',
+                                        padding: '6px 14px',
+                                        borderRadius: 6,
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: 6
+                                      }}
+                                    >
+                                      <i className="fa-solid fa-trash-can" /> Supprimer mon historique
+                                    </button>
+                                  )}
+                                </div>
+                                {myOrders.length === 0 ? (
+                                  <p className="empty-state">Vous n'avez pas encore passé de commande avec ces coordonnées.</p>
+                                ) : (
+                                  <div className="orders-list">
+                                    {myOrders.map(o => (
+                                      <div key={o.id} className="order-card" style={{ background: '#fff', border: '1px solid var(--border-color)', padding: 20, borderRadius: 12, marginBottom: 16 }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+                                          <div>
+                                            <strong>N° {o.id}</strong>
+                                            <span className="badge-type" style={{ marginLeft: 10 }}>{o.status}</span>
+                                          </div>
+                                          <button
+                                            type="button"
+                                            onClick={() => handleDeleteSingleOrder(o.id)}
+                                            style={{
+                                              background: 'transparent',
+                                              border: 'none',
+                                              color: '#ef4444',
+                                              fontSize: '0.82rem',
+                                              cursor: 'pointer',
+                                              display: 'inline-flex',
+                                              alignItems: 'center',
+                                              gap: 4
+                                            }}
+                                            title="Supprimer cette commande"
+                                          >
+                                            <i className="fa-solid fa-trash-can" /> Supprimer
+                                          </button>
+                                        </div>
+                                        <p style={{ fontSize: '0.88rem', color: '#666' }}>Date : {new Date(o.createdAt).toLocaleDateString('fr-FR')}</p>
+                                        <p style={{ fontSize: '0.88rem', color: '#666' }}>Mode : {o.deliveryType}</p>
+                                        <p style={{ fontWeight: 700, color: '#111', marginTop: 8 }}>Total : {formatPrice(o.total)}</p>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </>
+                            );
+                          })()}
+                        </div>
+                      </>
+                )}
+                    </div>
+                  </section>
+                )}
+
+                {/* Pied de Page Officiel BY_AFRIKA */}
+                <footer className="site-footer">
+                  <div className="container">
+                    <div className="footer-grid">
+                      <div className="footer-col">
+                        <div className="footer-brand-header">
+                          <img src="/logo.jpg" alt="Logo BY_AFRIKA" className="footer-logo" />
+                          <span className="footer-brand-title">BY_AFRIKA</span>
+                        </div>
+                        <p className="footer-desc">
+                          Maison de prêt-à-porter célébrant l'élégance, la culture et l'authenticité africaine. Des créations d'exception pensées et confectionnées à Dakar.
+                        </p>
+                        <div className="social-icons">
+                          {config.whatsapp && (
+                            <a href={config.whatsapp.startsWith('http') ? config.whatsapp : `https://wa.me/${config.whatsapp.replace(/[^0-9]/g, '')}`} target="_blank" rel="noreferrer" className="social-btn" aria-label="WhatsApp">
+                              <i className="fa-brands fa-whatsapp" />
+                            </a>
+                          )}
+                          {config.facebook && (
+                            <a href={config.facebook} target="_blank" rel="noreferrer" className="social-btn" aria-label="Facebook">
+                              <i className="fa-brands fa-facebook-f" />
+                            </a>
+                          )}
+                          {config.instagram && (
+                            <a href={config.instagram} target="_blank" rel="noreferrer" className="social-btn" aria-label="Instagram">
+                              <i className="fa-brands fa-instagram" />
+                            </a>
+                          )}
+                          {config.tiktok && (
+                            <a href={config.tiktok} target="_blank" rel="noreferrer" className="social-btn" aria-label="TikTok">
+                              <i className="fa-brands fa-tiktok" />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                      <div className="footer-col">
+                        <h4 className="footer-heading">Navigation</h4>
+                        <ul className="footer-list">
+                          <li><a href="#" onClick={(e) => { e.preventDefault(); setActivePage('accueil'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Accueil</a></li>
+                          <li><a href="#" onClick={(e) => { e.preventDefault(); setActivePage('boutique'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Toute la Boutique</a></li>
+                          <li><a href="#" onClick={(e) => { e.preventDefault(); setActivePage('hommes'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Collection Homme</a></li>
+                          <li><a href="#" onClick={(e) => { e.preventDefault(); setActivePage('femmes'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Collection Femme</a></li>
+                          <li><a href="#" onClick={(e) => { e.preventDefault(); setActivePage('apropos'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>À Propos</a></li>
+                          <li><a href="#" onClick={(e) => { e.preventDefault(); setActivePage('confidentialite'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Confidentialité</a></li>
+                        </ul>
+                      </div>
+                      <div className="footer-col">
+                        <h4 className="footer-heading">Contact & Showroom</h4>
+                        <ul className="footer-contact-list">
+                          <li><i className="fa-solid fa-location-dot" style={{ color: '#dfba5c' }} /> {config.address || 'Dakar, Sénégal'}</li>
+                          <li><i className="fa-solid fa-phone" style={{ color: '#dfba5c' }} /> {config.phone || '+221 77 000 00 00'}</li>
+                          <li><i className="fa-solid fa-envelope" style={{ color: '#dfba5c' }} /> {config.email || 'contact@byafrica.com'}</li>
+                          <li>
+                            <a href="#" onClick={(e) => { e.preventDefault(); setActivePage('apropos'); setTimeout(() => { const el = document.getElementById('contact-sav'); if (el) el.scrollIntoView({ behavior: 'smooth' }); }, 100); }} style={{ color: '#dfba5c', fontWeight: 600 }}>
+                              <i className="fa-solid fa-headset" style={{ color: '#dfba5c' }} /> Réclamations & SAV
+                            </a>
+                          </li>
+                        </ul>
+                      </div>
+                    </div>
+
+                    <div className="footer-bottom">
+                      <p>© 2026 BY_AFRIKA. Tous droits réservés. Maison de prêt-à-porter au Sénégal • Conçu & Développé par <strong>Mamadou Diaw</strong>.</p>
+                    </div>
+
+                    {/* Bouton retour en haut flottant (Style officiel BY_AFRIKA) */}
+                    <button
+                      type="button"
+                      className="scroll-top-btn"
+                      id="scroll-top-btn"
+                      aria-label="Retour en haut de page"
+                      onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                    >
+                      <i className="fa-solid fa-arrow-up" />
+                    </button>
+                  </div>
+                </footer>
+              </div>
+              ) : isUserAdmin ? (
+              /* ============================================================ */
+              /* VUE 2 : TABLEAU DE BORD ADMINISTRATEUR (SÉCURISÉ)            */
+              /* ============================================================ */
+              <div id="admin-view">
+                <div className="admin-container">
+                  {/* Sidebar Admin */}
+                  <aside className="admin-sidebar">
+                    <div className="admin-sidebar-header">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                        <img src="/logo.jpg" alt="BY_AFRIKA" className="admin-logo" />
+                        <h3>BY_AFRIKA Admin</h3>
+                      </div>
+                    </div>
+                    <nav className="admin-nav">
+                      {userPerms.dashboard && (
+                        <a href="#" className={`admin-nav-link ${adminTab === 'dashboard' ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); setAdminTab('dashboard'); }}>
+                          <i className="fa-solid fa-chart-line" /> Tableau de bord
+                        </a>
+                      )}
+                      {userPerms.products && (
+                        <a href="#" className={`admin-nav-link ${adminTab === 'produits' ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); setAdminTab('produits'); }}>
+                          <i className="fa-solid fa-shirt" /> Produits ({products.length})
+                        </a>
+                      )}
+                      {userPerms.orders && (
+                        <a href="#" className={`admin-nav-link ${adminTab === 'commandes' ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); setAdminTab('commandes'); }}>
+                          <i className="fa-solid fa-box" /> Commandes ({orders.length})
+                        </a>
+                      )}
+                      {userPerms.messages && (
+                        <a href="#" className={`admin-nav-link ${adminTab === 'messages' ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); setAdminTab('messages'); }}>
+                          <i className="fa-solid fa-headset" /> Messages & Réclamations ({messages.length})
+                        </a>
+                      )}
+                      {userPerms.config && (
+                        <a href="#" className={`admin-nav-link ${adminTab === 'config' ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); setAdminTab('config'); }}>
+                          <i className="fa-solid fa-gear" /> Configuration
+                        </a>
+                      )}
+                    </nav>
+                  </aside>
+
+                  {/* Contenu Principal Admin */}
+                  <main className="admin-main">
+                    {/* Topbar Mobile Admin (Visible uniquement sur téléphone) */}
+                    <div className="admin-mobile-topbar">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span style={{ color: '#dfba5c', fontWeight: 800, fontSize: '0.85rem' }}>BY_AFRIKA</span>
+                        <span style={{ fontSize: '0.72rem', background: '#222', padding: '2px 6px', borderRadius: 4, color: '#aaa' }}>{user?.role || 'Admin'}</span>
+                      </div>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <button
+                          type="button"
+                          onClick={() => setActivePage('accueil')}
+                          style={{
+                            background: 'rgba(255,255,255,0.08)',
+                            border: '1px solid rgba(255,255,255,0.2)',
+                            color: '#fff',
+                            padding: '6px 12px',
+                            borderRadius: '6px',
+                            fontSize: '0.78rem',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4
+                          }}
+                        >
+                          <i className="fa-solid fa-arrow-left" /> Boutique
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleLogout}
+                          style={{
+                            background: 'rgba(239, 68, 68, 0.15)',
+                            border: '1px solid #ef4444',
+                            color: '#ef4444',
+                            padding: '6px 12px',
+                            borderRadius: '6px',
+                            fontSize: '0.78rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4
+                          }}
+                        >
+                          <i className="fa-solid fa-arrow-right-from-bracket" /> Déconnexion
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="admin-desktop-topbar">
+                      <div className="admin-topbar-info">
+                        <span className="admin-topbar-badge"><i className="fa-solid fa-sliders" /> {user?.role || 'Panneau de Gestion'}</span>
+                        <span className="admin-topbar-user">
+                          Connecté : <strong>{user?.name || 'Adama Dioume (Fondateur)'}</strong>
+                          {user?.role && user.role !== 'admin' && user.role !== 'Fondateur' && !isFounderAdminEmail(user?.email) && (
+                            <span style={{ marginLeft: 8, fontSize: '0.75rem', background: '#334155', padding: '2px 8px', borderRadius: 10, color: '#93c5fd' }}>
+                              Accès limité
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                      <div className="admin-topbar-actions">
+                        <button type="button" className="btn btn-outline" onClick={() => setActivePage('accueil')}>
+                          <i className="fa-solid fa-arrow-left" /> Voir la Boutique
+                        </button>
                         <button type="button" className="btn btn-outline" onClick={handleLogout} style={{ color: '#ef4444', borderColor: 'rgba(239,68,68,0.5)' }}>
                           <i className="fa-solid fa-arrow-right-from-bracket" /> Déconnexion
                         </button>
                       </div>
                     </div>
 
-                    {/* Hub de Contrôle Administrateur (Directement accessible) */}
-                    {isUserAdmin && (
-                      <div className="admin-quick-hub" style={{ background: '#111', border: '2px solid #dfba5c', borderRadius: 12, padding: '24px', marginBottom: 28, color: '#fff' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16, marginBottom: 18, borderBottom: '1px solid rgba(223, 186, 92, 0.3)', paddingBottom: 14 }}>
-                          <div>
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#dfba5c', fontWeight: 800, fontSize: '0.85rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                              <i className="fa-solid fa-crown" /> Direction & Gestion BY_AFRIKA
-                            </span>
-                            <h2 style={{ color: '#ffffff', margin: '6px 0 2px 0', fontSize: '1.4rem' }}>
-                              Panneau de Contrôle Administrateur
-                            </h2>
-                            <p style={{ color: '#aaa', margin: 0, fontSize: '0.9rem' }}>
-                              {userPerms.products && userPerms.orders && userPerms.config
-                                ? "Vous disposez des droits complets d'administration : catalogue de vêtements, commandes clients, réclamations et configuration."
-                                : `Espace de gestion avec accès limités : ${user?.role || 'Collaborateur'}.`}
+                    {/* Navigation onglets mobile admin */}
+                    <nav className="admin-mobile-chips-nav">
+                      {userPerms.dashboard && (
+                        <button type="button" className={`admin-chip-btn ${adminTab === 'dashboard' ? 'active' : ''}`} onClick={() => setAdminTab('dashboard')}><i className="fa-solid fa-chart-line" /> Dashboard</button>
+                      )}
+                      {userPerms.products && (
+                        <button type="button" className={`admin-chip-btn ${adminTab === 'produits' ? 'active' : ''}`} onClick={() => setAdminTab('produits')}><i className="fa-solid fa-shirt" /> Produits</button>
+                      )}
+                      {userPerms.orders && (
+                        <button type="button" className={`admin-chip-btn ${adminTab === 'commandes' ? 'active' : ''}`} onClick={() => setAdminTab('commandes')}><i className="fa-solid fa-box" /> Commandes</button>
+                      )}
+                      {userPerms.messages && (
+                        <button type="button" className={`admin-chip-btn ${adminTab === 'messages' ? 'active' : ''}`} onClick={() => setAdminTab('messages')}><i className="fa-solid fa-headset" /> Messages</button>
+                      )}
+                      {userPerms.config && (
+                        <button type="button" className={`admin-chip-btn ${adminTab === 'config' ? 'active' : ''}`} onClick={() => setAdminTab('config')}><i className="fa-solid fa-gear" /> Configuration</button>
+                      )}
+                    </nav>
+
+                    {/* TAB : DASHBOARD */}
+                    {adminTab === 'dashboard' && (() => {
+                      const totalRevenue = orders.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+                      const totalOrders = orders.length;
+                      const ordersWithDelivery = orders.filter(o => {
+                        const dt = (o.deliveryType || '').toLowerCase();
+                        return dt.includes('livraison') || (Number(o.deliveryFee) > 0);
+                      }).length;
+                      const ordersWithoutDelivery = totalOrders - ordersWithDelivery;
+
+                      // Nombre de clients inscrits sur le site
+                      const registeredClientsCount = usersList.filter(u => {
+                        const r = (u.role || '').toLowerCase();
+                        return r === 'client' || (!r.includes('admin') && !r.includes('fondateur'));
+                      }).length;
+
+                      const deliveryPct = totalOrders > 0 ? Math.round((ordersWithDelivery / totalOrders) * 100) : 0;
+                      const pickupPct = totalOrders > 0 ? (100 - deliveryPct) : 0;
+
+                      return (
+                        <div className="admin-section active">
+                          <div style={{ marginBottom: 24 }}>
+                            <h1 style={{ margin: '0 0 6px 0', fontSize: '1.6rem', fontWeight: 800 }}>Tableau de bord</h1>
+                            <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
+                              Suivi d'activité et statistiques en temps réel de la boutique <strong>BY_AFRIKA</strong>.
                             </p>
                           </div>
-                          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                            {userPerms.products && (
+
+                          {/* Grille des KPI Clés Responsive */}
+                          <div className="admin-stats admin-stats-grid">
+                            {/* 1. Chiffre d'Affaires */}
+                            <div className="stat-card" style={{ borderLeft: '4px solid #dfba5c' }}>
+                              <i className="fa-solid fa-coins" style={{ color: '#dfba5c', fontSize: '1.6rem' }} />
+                              <div className="stat-info">
+                                <h3 style={{ color: '#dfba5c', fontSize: '1.45rem', fontWeight: 800 }}>{formatPrice(totalRevenue)}</h3>
+                                <p style={{ fontWeight: 600 }}>Chiffre d'Affaires</p>
+                                <span style={{ fontSize: '0.75rem', color: '#888' }}>Ventes cumulées</span>
+                              </div>
+                            </div>
+
+                            {/* 2. Total Commandes */}
+                            <div className="stat-card" style={{ borderLeft: '4px solid #3b82f6' }}>
+                              <i className="fa-solid fa-box" style={{ color: '#3b82f6', fontSize: '1.6rem' }} />
+                              <div className="stat-info">
+                                <h3 style={{ fontSize: '1.45rem', fontWeight: 800 }}>{totalOrders}</h3>
+                                <p style={{ fontWeight: 600 }}>Total Commandes</p>
+                                <span style={{ fontSize: '0.75rem', color: '#888' }}>Toutes commandes</span>
+                              </div>
+                            </div>
+
+                            {/* 3. Commandes avec Livraison */}
+                            <div className="stat-card" style={{ borderLeft: '4px solid #10b981' }}>
+                              <i className="fa-solid fa-truck-fast" style={{ color: '#10b981', fontSize: '1.6rem' }} />
+                              <div className="stat-info">
+                                <h3 style={{ color: '#10b981', fontSize: '1.45rem', fontWeight: 800 }}>{ordersWithDelivery}</h3>
+                                <p style={{ fontWeight: 600 }}>Avec Livraison</p>
+                                <span style={{ fontSize: '0.75rem', color: '#888' }}>{deliveryPct}% du volume</span>
+                              </div>
+                            </div>
+
+                            {/* 4. Commandes sans Livraison (Retrait Boutique) */}
+                            <div className="stat-card" style={{ borderLeft: '4px solid #f59e0b' }}>
+                              <i className="fa-solid fa-store" style={{ color: '#f59e0b', fontSize: '1.6rem' }} />
+                              <div className="stat-info">
+                                <h3 style={{ color: '#f59e0b', fontSize: '1.45rem', fontWeight: 800 }}>{ordersWithoutDelivery}</h3>
+                                <p style={{ fontWeight: 600 }}>Sans Livraison</p>
+                                <span style={{ fontSize: '0.75rem', color: '#888' }}>Retrait au Showroom ({pickupPct}%)</span>
+                              </div>
+                            </div>
+
+                            {/* 5. Clients Inscrits sur le Site */}
+                            <div className="stat-card" style={{ borderLeft: '4px solid #8b5cf6' }}>
+                              <i className="fa-solid fa-users" style={{ color: '#8b5cf6', fontSize: '1.6rem' }} />
+                              <div className="stat-info">
+                                <h3 style={{ color: '#8b5cf6', fontSize: '1.45rem', fontWeight: 800 }}>{registeredClientsCount}</h3>
+                                <p style={{ fontWeight: 600 }}>Clients Inscrits</p>
+                                <span style={{ fontSize: '0.75rem', color: '#888' }}>Comptes créés sur le site</span>
+                              </div>
+                            </div>
+
+                            {/* 6. Articles en Vente */}
+                            <div className="stat-card" style={{ borderLeft: '4px solid #ec4899' }}>
+                              <i className="fa-solid fa-shirt" style={{ color: '#ec4899', fontSize: '1.6rem' }} />
+                              <div className="stat-info">
+                                <h3 style={{ fontSize: '1.45rem', fontWeight: 800 }}>{products.length}</h3>
+                                <p style={{ fontWeight: 600 }}>Articles au Catalogue</p>
+                                <span style={{ fontSize: '0.75rem', color: '#888' }}>Modèles en stock</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Bloc d'Analyse des Livraisons & Performance Responsive */}
+                          <div className="admin-delivery-card">
+                            <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: '0 0 16px 0', display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <i className="fa-solid fa-chart-pie" style={{ color: '#dfba5c' }} />
+                              Répartition des Modes de Livraison
+                            </h2>
+
+                            {/* Barre visuelle de répartition */}
+                            <div style={{ height: 12, borderRadius: 6, backgroundColor: '#e5e7eb', overflow: 'hidden', display: 'flex', marginBottom: 16 }}>
+                              <div style={{ width: `${deliveryPct}%`, backgroundColor: '#10b981', transition: 'width 0.4s' }} title={`Avec livraison: ${deliveryPct}%`} />
+                              <div style={{ width: `${pickupPct}%`, backgroundColor: '#f59e0b', transition: 'width 0.4s' }} title={`Sans livraison: ${pickupPct}%`} />
+                            </div>
+
+                            <div className="admin-delivery-grid">
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8 }}>
+                                <i className="fa-solid fa-truck-fast" style={{ color: '#10b981', fontSize: '1.4rem' }} />
+                                <div>
+                                  <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#166534' }}>{ordersWithDelivery} commande(s) avec livraison</div>
+                                  <div style={{ fontSize: '0.78rem', color: '#15803d' }}>{deliveryPct}% des commandes expédiées à domicile</div>
+                                </div>
+                              </div>
+
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 8 }}>
+                                <i className="fa-solid fa-store" style={{ color: '#f59e0b', fontSize: '1.4rem' }} />
+                                <div>
+                                  <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#92400e' }}>{ordersWithoutDelivery} commande(s) sans livraison</div>
+                                  <div style={{ fontSize: '0.78rem', color: '#b45309' }}>{pickupPct}% retirées directement au Showroom (0 FCFA)</div>
+                                </div>
+                              </div>
+
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', background: '#faf5ff', border: '1px solid #e9d5ff', borderRadius: 8 }}>
+                                <i className="fa-solid fa-users" style={{ color: '#8b5cf6', fontSize: '1.4rem' }} />
+                                <div>
+                                  <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#6b21a8' }}>{registeredClientsCount} client(s) inscrit(s)</div>
+                                  <div style={{ fontSize: '0.78rem', color: '#7e22ce' }}>Membres enregistrés sur la boutique</div>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Raccourcis rapides d'administration */}
+                            <div className="admin-shortcuts-grid">
                               <button
                                 type="button"
-                                className="btn btn-primary"
-                                onClick={openAddProductModal}
-                                style={{
-                                  padding: '12px 20px',
-                                  fontSize: '0.92rem',
-                                  fontWeight: 700,
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: 8,
-                                  backgroundColor: '#dfba5c',
-                                  color: '#111',
-                                  border: 'none',
-                                  borderRadius: 8
-                                }}
+                                className="btn btn-outline"
+                                onClick={() => setAdminTab('produits')}
+                                style={{ padding: '8px 16px', fontSize: '0.85rem', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }}
                               >
-                                <i className="fa-solid fa-plus-circle" /> + Ajouter un Vêtement
+                                <i className="fa-solid fa-shirt" /> Gérer le catalogue ({products.length} articles)
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              className="btn btn-outline"
-                              onClick={() => setActivePage('admin')}
-                              style={{
-                                padding: '12px 20px',
-                                fontSize: '0.92rem',
-                                fontWeight: 700,
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 8,
-                                color: '#fff',
-                                borderColor: '#dfba5c',
-                                borderRadius: 8
-                              }}
-                            >
-                              <i className="fa-solid fa-gauge-high" /> Ouvrir l'Espace Admin
-                            </button>
+                              <button
+                                type="button"
+                                className="btn btn-outline"
+                                onClick={() => setAdminTab('commandes')}
+                                style={{ padding: '8px 16px', fontSize: '0.85rem', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                              >
+                                <i className="fa-solid fa-box" /> Consulter les {totalOrders} commandes
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-outline"
+                                onClick={() => { setAdminTab('messages'); setAdminSubTab('roles'); }}
+                                style={{ padding: '8px 16px', fontSize: '0.85rem', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                              >
+                                <i className="fa-solid fa-users-gear" /> Consulter les rôles & équipe
+                              </button>
+                            </div>
                           </div>
                         </div>
+                      );
+                    })()}
 
-                        {/* Raccourcis directs vers les contrôles autorisés */}
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
-                          {userPerms.dashboard && (
-                            <button
-                              type="button"
-                              className="btn btn-outline"
-                              onClick={() => { setAdminTab('dashboard'); setActivePage('admin'); }}
-                              style={{ color: '#fff', borderColor: '#444', justifyContent: 'flex-start', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8 }}
-                            >
-                              <i className="fa-solid fa-chart-line" style={{ color: '#dfba5c' }} /> Tableau de bord
+                    {/* TAB : PRODUITS */}
+                    {adminTab === 'produits' && (
+                      <div className="admin-section active">
+                        <div className="admin-section-header">
+                          <h2>Gestion du Catalogue ({products.length})</h2>
+                          <button type="button" className="btn btn-primary" onClick={openAddProductModal}>
+                            <i className="fa-solid fa-plus" /> Ajouter un Vêtement
+                          </button>
+                        </div>
+                        {!supabaseSessionActive && (
+                          <div style={{ background: '#fff3cd', border: '1px solid #f5c2c7', color: '#842029', padding: '12px 16px', borderRadius: 10, marginBottom: 16, fontSize: '0.92rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                            <span>
+                              <i className="fa-solid fa-triangle-exclamation" style={{ marginRight: 8 }} />
+                              <strong>Session Supabase Auth inactive :</strong> vos ajouts ou modifications de produits ne seront pas enregistrés sur le serveur Supabase tant que votre session n&apos;est pas authentifiée.
+                            </span>
+                            <button type="button" className="btn btn-sm btn-outline" onClick={() => setAdminLoginModalOpen(true)}>
+                              Reconnecter Supabase
                             </button>
-                          )}
-                          {userPerms.products && (
-                            <button
-                              type="button"
-                              className="btn btn-outline"
-                              onClick={() => { setAdminTab('produits'); setActivePage('admin'); }}
-                              style={{ color: '#fff', borderColor: '#444', justifyContent: 'flex-start', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8 }}
-                            >
-                              <i className="fa-solid fa-shirt" style={{ color: '#dfba5c' }} /> Gérer les Produits ({products.length})
-                            </button>
-                          )}
-                          {userPerms.orders && (
-                            <button
-                              type="button"
-                              className="btn btn-outline"
-                              onClick={() => { setAdminTab('commandes'); setActivePage('admin'); }}
-                              style={{ color: '#fff', borderColor: '#444', justifyContent: 'flex-start', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8 }}
-                            >
-                              <i className="fa-solid fa-box" style={{ color: '#dfba5c' }} /> Commandes Clients ({orders.length})
-                            </button>
-                          )}
-                          {userPerms.messages && (
-                            <button
-                              type="button"
-                              className="btn btn-outline"
-                              onClick={() => { setAdminTab('messages'); setActivePage('admin'); }}
-                              style={{ color: '#fff', borderColor: '#444', justifyContent: 'flex-start', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8 }}
-                            >
-                              <i className="fa-solid fa-headset" style={{ color: '#dfba5c' }} /> Messages & SAV ({messages.length})
-                            </button>
-                          )}
-                          {userPerms.config && (
-                            <button
-                              type="button"
-                              className="btn btn-outline"
-                              onClick={() => { setAdminTab('config'); setActivePage('admin'); }}
-                              style={{ color: '#fff', borderColor: '#444', justifyContent: 'flex-start', padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 8 }}
-                            >
-                              <i className="fa-solid fa-gear" style={{ color: '#dfba5c' }} /> Configuration & Réseaux
-                            </button>
-                          )}
+                          </div>
+                        )}
+                        <div className="admin-table-wrapper">
+                          <table className="admin-table">
+                            <thead>
+                              <tr>
+                                <th>Image</th>
+                                <th>Article</th>
+                                <th>Genre</th>
+                                <th>Catégorie</th>
+                                <th>Prix</th>
+                                <th>Stock</th>
+                                <th>Actions</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {products.map(p => (
+                                <tr key={p.id}>
+                                  <td data-label="Image">
+                                    <img
+                                      src={getSafeImage(p.image)}
+                                      alt={p.name}
+                                      style={{ width: 44, height: 44, borderRadius: 6, objectFit: 'cover', cursor: 'zoom-in' }}
+                                      title="Cliquer pour voir en plein écran"
+                                      onClick={() => {
+                                        setFullscreenProduct(p);
+                                        setIsImageZoomed(false);
+                                      }}
+                                    />
+                                  </td>
+                                  <td data-label="Article"><strong>{p.name}</strong></td>
+                                  <td data-label="Genre"><span className="badge-type">{p.genre}</span></td>
+                                  <td data-label="Catégorie">{p.category}</td>
+                                  <td data-label="Prix"><strong style={{ color: '#c49a26' }}>{formatPrice(p.price)}</strong></td>
+                                  <td data-label="Stock">{p.stock} pcs</td>
+                                  <td data-label="Actions">
+                                    <button type="button" className="btn btn-sm btn-outline" style={{ marginRight: 6 }} onClick={() => openEditProductModal(p)}><i className="fa-solid fa-pen-to-square" /> Modifier</button>
+                                    <button type="button" className="btn btn-sm btn-outline" style={{ color: '#ef4444' }} onClick={() => handleDeleteProduct(p.id)}><i className="fa-solid fa-trash-can" /> Supprimer</button>
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
                         </div>
                       </div>
                     )}
 
-                    <div className="compte-content">
-                      {(() => {
-                        const userEmail = (user?.email || '').toLowerCase().trim();
-                        const userPhone = (user?.phone || '').trim();
-                        const myOrders = (user && (userEmail || userPhone))
-                          ? orders.filter(o => {
-                              const orderEmail = (o.customer?.email || o.customer_email || '').toLowerCase().trim();
-                              const orderPhone = (o.customer?.phone || o.customer_phone || '').trim();
-                              const matchesEmail = userEmail && orderEmail && userEmail === orderEmail;
-                              const matchesPhone = userPhone && orderPhone && userPhone === orderPhone;
-                              return matchesEmail || matchesPhone;
-                            })
-                          : [];
+                    {/* TAB : COMMANDES */}
+                    {adminTab === 'commandes' && (
+                      <div className="admin-section active">
+                        <div className="admin-section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
+                          <h2>Gestion des Commandes Clients ({orders.length})</h2>
+                          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                            {orders.some(o => o.status === 'Annulée' || o.status === 'Invalidée' || o.status === 'Invalidation Réglée') && (
+                              <button
+                                type="button"
+                                className="btn btn-outline"
+                                onClick={handleDeleteCanceledOrders}
+                                style={{
+                                  color: '#ef4444',
+                                  borderColor: 'rgba(239, 68, 68, 0.4)',
+                                  background: 'rgba(239, 68, 68, 0.08)',
+                                  fontSize: '0.82rem',
+                                  fontWeight: 700,
+                                  padding: '7px 14px',
+                                  borderRadius: 8,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 6
+                                }}
+                              >
+                                <i className="fa-solid fa-ban" /> Supprimer les invalidations
+                              </button>
+                            )}
+                            {orders.length > 0 && (
+                              <button
+                                type="button"
+                                className="btn btn-outline"
+                                onClick={handleClearAllOrdersAdmin}
+                                style={{
+                                  color: '#ef4444',
+                                  borderColor: '#ef4444',
+                                  background: 'rgba(239, 68, 68, 0.05)',
+                                  fontSize: '0.82rem',
+                                  fontWeight: 700,
+                                  padding: '7px 14px',
+                                  borderRadius: 8,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 6
+                                }}
+                              >
+                                <i className="fa-solid fa-trash-can" /> Supprimer tout l'historique
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <div className="admin-table-wrapper">
+                          <table className="admin-table">
+                            <thead>
+                              <tr>
+                                <th>N° Commande</th>
+                                <th>Date</th>
+                                <th>Client</th>
+                                <th>Téléphone</th>
+                                <th>Mode</th>
+                                <th>Total</th>
+                                <th>Statut</th>
+                                <th>Actions</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {orders.length === 0 ? (
+                                <tr><td colSpan={8} style={{ textAlign: 'center', padding: 30 }}>Aucune commande enregistrée pour le moment.</td></tr>
+                              ) : (
+                                orders.map(o => (
+                                  <tr key={o.id}>
+                                    <td data-label="N° Commande"><strong>{o.id}</strong></td>
+                                    <td data-label="Date">{new Date(o.createdAt).toLocaleDateString('fr-FR')}</td>
+                                    <td data-label="Client">{o.customer?.name}</td>
+                                    <td data-label="Téléphone">
+                                      {o.customer?.phone ? (
+                                        <a href={`https://wa.me/${o.customer.phone.replace(/[^0-9]/g, '')}`} target="_blank" rel="noreferrer" style={{ color: '#25D366', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                          <i className="fa-brands fa-whatsapp" /> {o.customer.phone}
+                                        </a>
+                                      ) : '-'}
+                                    </td>
+                                    <td data-label="Mode"><span className="badge-type">{o.deliveryType || 'Retrait'}</span></td>
+                                    <td data-label="Total"><strong style={{ color: '#c49a26' }}>{formatPrice(o.total)}</strong></td>
+                                    <td data-label="Statut">
+                                      <select
+                                        value={o.status}
+                                        onChange={async (e) => {
+                                          const val = e.target.value;
+                                          setOrders(prev => prev.map(item => item.id === o.id ? { ...item, status: val } : item));
+                                          try {
+                                            await supabase.from('orders').update({ status: val }).eq('id', o.id);
+                                          } catch (err) { }
+                                          showToast(`Commande ${o.id} passée à : ${val}`);
+                                        }}
+                                        className="form-input"
+                                        style={{ padding: '6px 10px', fontSize: '0.85rem', width: 'auto', minWidth: 130 }}
+                                      >
+                                        <option value="Reçue">Reçue</option>
+                                        <option value="En préparation">En préparation</option>
+                                        <option value="En livraison">En livraison</option>
+                                        <option value="Livrée">Livrée</option>
+                                        <option value="Annulée">Annulée</option>
+                                        <option value="Invalidée">Invalidée</option>
+                                        <option value="Invalidation Réglée">Invalidation Réglée</option>
+                                      </select>
+                                    </td>
+                                    <td data-label="Actions">
+                                      {(o.status === 'Annulée' || o.status === 'Invalidée') && (
+                                        <button
+                                          type="button"
+                                          className="btn btn-sm btn-outline"
+                                          style={{ color: '#22c55e', borderColor: '#22c55e', marginRight: 6 }}
+                                          onClick={async () => {
+                                            setOrders(prev => prev.map(item => item.id === o.id ? { ...item, status: 'Invalidation Réglée' } : item));
+                                            try { await supabase.from('orders').update({ status: 'Invalidation Réglée' }).eq('id', o.id); } catch (e) { }
+                                            showToast(`Invalidation de la commande ${o.id} marquée comme réglée !`);
+                                          }}
+                                          title="Déclarer l'invalidation de cette commande comme réglée"
+                                        >
+                                          <i className="fa-solid fa-check" /> Invalidation réglée
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        className="btn btn-sm btn-outline"
+                                        style={{ color: '#ef4444', borderColor: 'rgba(239, 68, 68, 0.4)' }}
+                                        onClick={() => handleDeleteSingleOrder(o.id)}
+                                        title="Supprimer cette commande"
+                                      >
+                                        <i className="fa-solid fa-trash-can" /> Supprimer
+                                      </button>
+                                    </td>
+                                  </tr>
+                                ))
+                              )}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
 
-                        return (
-                          <>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, flexWrap: 'wrap', gap: 12 }}>
-                              <h2 style={{ margin: 0 }}>Historique de mes commandes</h2>
-                              {myOrders.length > 0 && (
+                    {/* TAB : MESSAGES & RÉCLAMATIONS */}
+                    {adminTab === 'messages' && (
+                      <div className="admin-section active">
+                        <div className="admin-subtabs-bar">
+                          <button type="button" className={`admin-subtab-btn ${adminSubTab === 'messages' ? 'active' : ''}`} onClick={() => setAdminSubTab('messages')}>
+                            <i className="fa-solid fa-headset" /> Messages, Réclamations & Invalidations
+                          </button>
+                          {userPerms.roles && (
+                            <button type="button" className={`admin-subtab-btn ${adminSubTab === 'roles' ? 'active' : ''}`} onClick={() => setAdminSubTab('roles')}>
+                              <i className="fa-solid fa-users-gear" /> Gestion des Rôles & Accès
+                            </button>
+                          )}
+                        </div>
+
+                        {adminSubTab === 'messages' ? (
+                          <div>
+                            <div className="admin-section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
+                              <div>
+                                <h2 style={{ margin: 0 }}>Réclamations & Invalidations Clients ({messages.filter(m => m.id !== 'system_byafrika_config' && m.subject !== 'SYSTEM_CONFIG').length})</h2>
+                                <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', margin: '4px 0 0' }}>
+                                  {messages.filter(m => m.id !== 'system_byafrika_config' && m.subject !== 'SYSTEM_CONFIG' && (m.status === 'Réglée' || m.status === 'Réglé')).length} réglée(s) • {messages.filter(m => m.id !== 'system_byafrika_config' && m.subject !== 'SYSTEM_CONFIG' && m.status !== 'Réglée' && m.status !== 'Réglé').length} en attente
+                                </p>
+                              </div>
+                              {messages.filter(m => m.id !== 'system_byafrika_config' && m.subject !== 'SYSTEM_CONFIG').length > 0 && (
                                 <button
                                   type="button"
                                   className="btn btn-outline"
-                                  onClick={handleClearUserOrderHistory}
+                                  onClick={handleClearMessagesHistory}
                                   style={{
                                     color: '#ef4444',
-                                    borderColor: 'rgba(239, 68, 68, 0.4)',
-                                    fontSize: '0.82rem',
-                                    padding: '6px 14px',
-                                    borderRadius: 6,
+                                    borderColor: '#ef4444',
+                                    background: 'rgba(239, 68, 68, 0.08)',
+                                    fontSize: '0.85rem',
+                                    fontWeight: 700,
+                                    padding: '8px 16px',
+                                    borderRadius: 8,
                                     display: 'inline-flex',
                                     alignItems: 'center',
                                     gap: 6
                                   }}
                                 >
-                                  <i className="fa-solid fa-trash-can" /> Supprimer mon historique
+                                  <i className="fa-solid fa-trash-can" /> Supprimer l'historique des invalidations
                                 </button>
                               )}
                             </div>
-                            {myOrders.length === 0 ? (
-                              <p className="empty-state">Vous n'avez pas encore passé de commande avec ces coordonnées.</p>
-                            ) : (
-                              <div className="orders-list">
-                                {myOrders.map(o => (
-                                  <div key={o.id} className="order-card" style={{ background: '#fff', border: '1px solid var(--border-color)', padding: 20, borderRadius: 12, marginBottom: 16 }}>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
-                                      <div>
-                                        <strong>N° {o.id}</strong>
-                                        <span className="badge-type" style={{ marginLeft: 10 }}>{o.status}</span>
-                                      </div>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleDeleteSingleOrder(o.id)}
-                                        style={{
-                                          background: 'transparent',
-                                          border: 'none',
-                                          color: '#ef4444',
-                                          fontSize: '0.82rem',
-                                          cursor: 'pointer',
-                                          display: 'inline-flex',
-                                          alignItems: 'center',
-                                          gap: 4
-                                        }}
-                                        title="Supprimer cette commande"
-                                      >
-                                        <i className="fa-solid fa-trash-can" /> Supprimer
-                                      </button>
-                                    </div>
-                                    <p style={{ fontSize: '0.88rem', color: '#666' }}>Date : {new Date(o.createdAt).toLocaleDateString('fr-FR')}</p>
-                                    <p style={{ fontSize: '0.88rem', color: '#666' }}>Mode : {o.deliveryType}</p>
-                                    <p style={{ fontWeight: 700, color: '#111', marginTop: 8 }}>Total : {formatPrice(o.total)}</p>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </>
-                        );
-                      })()}
-                    </div>
-                  </>
-                )}
-              </div>
-            </section>
-          )}
 
-          {/* Pied de Page Officiel BY_AFRIKA */}
-          <footer className="site-footer">
-            <div className="container">
-              <div className="footer-grid">
-                <div className="footer-col">
-                  <div className="footer-brand-header">
-                    <img src="/logo.jpg" alt="Logo BY_AFRIKA" className="footer-logo" />
-                    <span className="footer-brand-title">BY_AFRIKA</span>
-                  </div>
-                  <p className="footer-desc">
-                    Maison de prêt-à-porter célébrant l'élégance, la culture et l'authenticité africaine. Des créations d'exception pensées et confectionnées à Dakar.
-                  </p>
-                  <div className="social-icons">
-                    {config.whatsapp && (
-                      <a href={config.whatsapp.startsWith('http') ? config.whatsapp : `https://wa.me/${config.whatsapp.replace(/[^0-9]/g, '')}`} target="_blank" rel="noreferrer" className="social-btn" aria-label="WhatsApp">
-                        <i className="fa-brands fa-whatsapp" />
-                      </a>
-                    )}
-                    {config.facebook && (
-                      <a href={config.facebook} target="_blank" rel="noreferrer" className="social-btn" aria-label="Facebook">
-                        <i className="fa-brands fa-facebook-f" />
-                      </a>
-                    )}
-                    {config.instagram && (
-                      <a href={config.instagram} target="_blank" rel="noreferrer" className="social-btn" aria-label="Instagram">
-                        <i className="fa-brands fa-instagram" />
-                      </a>
-                    )}
-                    {config.tiktok && (
-                      <a href={config.tiktok} target="_blank" rel="noreferrer" className="social-btn" aria-label="TikTok">
-                        <i className="fa-brands fa-tiktok" />
-                      </a>
-                    )}
-                  </div>
-                </div>
-                <div className="footer-col">
-                  <h4 className="footer-heading">Navigation</h4>
-                  <ul className="footer-list">
-                    <li><a href="#" onClick={(e) => { e.preventDefault(); setActivePage('accueil'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Accueil</a></li>
-                    <li><a href="#" onClick={(e) => { e.preventDefault(); setActivePage('boutique'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Toute la Boutique</a></li>
-                    <li><a href="#" onClick={(e) => { e.preventDefault(); setActivePage('hommes'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Collection Homme</a></li>
-                    <li><a href="#" onClick={(e) => { e.preventDefault(); setActivePage('femmes'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Collection Femme</a></li>
-                    <li><a href="#" onClick={(e) => { e.preventDefault(); setActivePage('apropos'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>À Propos</a></li>
-                    <li><a href="#" onClick={(e) => { e.preventDefault(); setActivePage('confidentialite'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}>Confidentialité</a></li>
-                  </ul>
-                </div>
-                <div className="footer-col">
-                  <h4 className="footer-heading">Contact & Showroom</h4>
-                  <ul className="footer-contact-list">
-                    <li><i className="fa-solid fa-location-dot" style={{ color: '#dfba5c' }} /> {config.address || 'Dakar, Sénégal'}</li>
-                    <li><i className="fa-solid fa-phone" style={{ color: '#dfba5c' }} /> {config.phone || '+221 77 000 00 00'}</li>
-                    <li><i className="fa-solid fa-envelope" style={{ color: '#dfba5c' }} /> {config.email || 'contact@byafrica.com'}</li>
-                    <li>
-                      <a href="#" onClick={(e) => { e.preventDefault(); setActivePage('apropos'); setTimeout(() => { const el = document.getElementById('contact-sav'); if (el) el.scrollIntoView({ behavior: 'smooth' }); }, 100); }} style={{ color: '#dfba5c', fontWeight: 600 }}>
-                        <i className="fa-solid fa-headset" style={{ color: '#dfba5c' }} /> Réclamations & SAV
-                      </a>
-                    </li>
-                  </ul>
-                </div>
-              </div>
+                            <div className="admin-table-wrapper">
+                              <table className="admin-table">
+                                <thead>
+                                  <tr>
+                                    <th>Date</th>
+                                    <th>Client</th>
+                                    <th>Motif</th>
+                                    <th>Message / Détails</th>
+                                    <th>Statut</th>
+                                    <th>Actions</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {messages.filter(m => m.id !== 'system_byafrika_config' && m.subject !== 'SYSTEM_CONFIG').length === 0 ? (
+                                    <tr>
+                                      <td colSpan={6} style={{ textAlign: 'center', padding: 36, color: 'var(--text-secondary)' }}>
+                                        <i className="fa-solid fa-circle-check" style={{ fontSize: '2rem', color: '#22c55e', display: 'block', marginBottom: 10 }} />
+                                        Aucune réclamation ou invalidation enregistrée. Tout est en ordre !
+                                      </td>
+                                    </tr>
+                                  ) : (
+                                    messages.filter(m => m.id !== 'system_byafrika_config' && m.subject !== 'SYSTEM_CONFIG').map(m => {
+                                      const isResolved = m.status === 'Réglée' || m.status === 'Réglé';
+                                      return (
+                                        <tr key={m.id} style={isResolved ? { opacity: 0.85, background: 'rgba(34, 197, 94, 0.03)' } : {}}>
+                                          <td data-label="Date">{new Date(m.createdAt || m.created_at || Date.now()).toLocaleDateString('fr-FR')}</td>
+                                          <td data-label="Client">
+                                            <strong>{m.name}</strong>
+                                            {m.orderId && <div style={{ fontSize: '0.78rem', color: '#dfba5c' }}>Cmd: {m.orderId}</div>}
+                                            {m.email && <div style={{ fontSize: '0.78rem', color: '#888' }}>{m.email}</div>}
+                                            <div style={{ fontSize: '0.8rem', color: '#aaa' }}>{m.phone}</div>
+                                          </td>
+                                          <td data-label="Motif">
+                                            <span className="badge-type">{m.type || 'Réclamation'}</span>
+                                          </td>
+                                          <td data-label="Message" style={{ maxWidth: 280, wordBreak: 'break-word' }}>
+                                            {m.message}
+                                          </td>
+                                          <td data-label="Statut">
+                                            {isResolved ? (
+                                              <span
+                                                className="badge-type"
+                                                style={{
+                                                  background: 'rgba(34, 197, 94, 0.15)',
+                                                  color: '#22c55e',
+                                                  borderColor: 'rgba(34, 197, 94, 0.4)',
+                                                  display: 'inline-flex',
+                                                  alignItems: 'center',
+                                                  gap: 4
+                                                }}
+                                              >
+                                                <i className="fa-solid fa-circle-check" /> Réglée
+                                              </span>
+                                            ) : (
+                                              <span
+                                                className="badge-type"
+                                                style={{
+                                                  background: 'rgba(234, 179, 8, 0.15)',
+                                                  color: '#eab308',
+                                                  borderColor: 'rgba(234, 179, 8, 0.4)',
+                                                  display: 'inline-flex',
+                                                  alignItems: 'center',
+                                                  gap: 4
+                                                }}
+                                              >
+                                                <i className="fa-solid fa-clock" /> En attente
+                                              </span>
+                                            )}
+                                          </td>
+                                          <td data-label="Actions">
+                                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                                              {/* Bouton pour déclarer que l'invalidation est réglée */}
+                                              <button
+                                                type="button"
+                                                className={`btn btn-sm ${isResolved ? 'btn-outline' : 'btn-primary'}`}
+                                                style={isResolved ? { borderColor: '#22c55e', color: '#22c55e', background: 'rgba(34, 197, 94, 0.08)' } : {}}
+                                                onClick={() => handleToggleResolveMessage(m.id)}
+                                                title={isResolved ? "Cliquer pour réouvrir cette invalidation" : "Cliquer pour déclarer cette invalidation réglée"}
+                                              >
+                                                <i className={`fa-solid ${isResolved ? 'fa-circle-check' : 'fa-check'}`} />
+                                                {isResolved ? ' Invalidation réglée' : ' Marquer réglée'}
+                                              </button>
 
-              <div className="footer-bottom">
-                <p>© 2026 BY_AFRIKA. Tous droits réservés. Maison de prêt-à-porter au Sénégal • Conçu & Développé par <strong>Mamadou Diaw</strong>.</p>
-              </div>
+                                              {/* Contact direct WhatsApp */}
+                                              {m.phone && (
+                                                <a
+                                                  href={`https://wa.me/${m.phone.replace(/[^0-9]/g, '')}`}
+                                                  target="_blank"
+                                                  rel="noreferrer"
+                                                  className="btn btn-sm btn-outline"
+                                                  style={{ color: '#25D366', borderColor: '#25D366', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                                                  title="Répondre au client sur WhatsApp"
+                                                >
+                                                  <i className="fa-brands fa-whatsapp" />
+                                                </a>
+                                              )}
 
-              {/* Bouton retour en haut flottant (Style officiel BY_AFRIKA) */}
-              <button
-                type="button"
-                className="scroll-top-btn"
-                id="scroll-top-btn"
-                aria-label="Retour en haut de page"
-                onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-              >
-                <i className="fa-solid fa-arrow-up" />
-              </button>
-            </div>
-          </footer>
-        </div>
-      ) : isUserAdmin ? (
-        /* ============================================================ */
-        /* VUE 2 : TABLEAU DE BORD ADMINISTRATEUR (SÉCURISÉ)            */
-        /* ============================================================ */
-        <div id="admin-view">
-          <div className="admin-container">
-            {/* Sidebar Admin */}
-            <aside className="admin-sidebar">
-              <div className="admin-sidebar-header">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <img src="/logo.jpg" alt="BY_AFRIKA" className="admin-logo" />
-                  <h3>BY_AFRIKA Admin</h3>
-                </div>
-              </div>
-              <nav className="admin-nav">
-                {userPerms.dashboard && (
-                  <a href="#" className={`admin-nav-link ${adminTab === 'dashboard' ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); setAdminTab('dashboard'); }}>
-                    <i className="fa-solid fa-chart-line" /> Tableau de bord
-                  </a>
-                )}
-                {userPerms.products && (
-                  <a href="#" className={`admin-nav-link ${adminTab === 'produits' ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); setAdminTab('produits'); }}>
-                    <i className="fa-solid fa-shirt" /> Produits ({products.length})
-                  </a>
-                )}
-                {userPerms.orders && (
-                  <a href="#" className={`admin-nav-link ${adminTab === 'commandes' ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); setAdminTab('commandes'); }}>
-                    <i className="fa-solid fa-box" /> Commandes ({orders.length})
-                  </a>
-                )}
-                {userPerms.messages && (
-                  <a href="#" className={`admin-nav-link ${adminTab === 'messages' ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); setAdminTab('messages'); }}>
-                    <i className="fa-solid fa-headset" /> Messages & Réclamations ({messages.length})
-                  </a>
-                )}
-                {userPerms.config && (
-                  <a href="#" className={`admin-nav-link ${adminTab === 'config' ? 'active' : ''}`} onClick={(e) => { e.preventDefault(); setAdminTab('config'); }}>
-                    <i className="fa-solid fa-gear" /> Configuration
-                  </a>
-                )}
-              </nav>
-            </aside>
-
-            {/* Contenu Principal Admin */}
-            <main className="admin-main">
-              {/* Topbar Mobile Admin (Visible uniquement sur téléphone) */}
-              <div className="admin-mobile-topbar">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ color: '#dfba5c', fontWeight: 800, fontSize: '0.85rem' }}>BY_AFRIKA</span>
-                  <span style={{ fontSize: '0.72rem', background: '#222', padding: '2px 6px', borderRadius: 4, color: '#aaa' }}>{user?.role || 'Admin'}</span>
-                </div>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button
-                    type="button"
-                    onClick={() => setActivePage('accueil')}
-                    style={{
-                      background: 'rgba(255,255,255,0.08)',
-                      border: '1px solid rgba(255,255,255,0.2)',
-                      color: '#fff',
-                      padding: '6px 12px',
-                      borderRadius: '6px',
-                      fontSize: '0.78rem',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 4
-                    }}
-                  >
-                    <i className="fa-solid fa-arrow-left" /> Boutique
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleLogout}
-                    style={{
-                      background: 'rgba(239, 68, 68, 0.15)',
-                      border: '1px solid #ef4444',
-                      color: '#ef4444',
-                      padding: '6px 12px',
-                      borderRadius: '6px',
-                      fontSize: '0.78rem',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 4
-                    }}
-                  >
-                    <i className="fa-solid fa-arrow-right-from-bracket" /> Déconnexion
-                  </button>
-                </div>
-              </div>
-
-              <div className="admin-desktop-topbar">
-                <div className="admin-topbar-info">
-                  <span className="admin-topbar-badge"><i className="fa-solid fa-sliders" /> {user?.role || 'Panneau de Gestion'}</span>
-                  <span className="admin-topbar-user">
-                    Connecté : <strong>{user?.name || 'Adama Dioume (Fondateur)'}</strong>
-                    {user?.role && user.role !== 'admin' && user.role !== 'Fondateur' && !isFounderAdminEmail(user?.email) && (
-                      <span style={{ marginLeft: 8, fontSize: '0.75rem', background: '#334155', padding: '2px 8px', borderRadius: 10, color: '#93c5fd' }}>
-                        Accès limité
-                      </span>
-                    )}
-                  </span>
-                </div>
-                <div className="admin-topbar-actions">
-                  <button type="button" className="btn btn-outline" onClick={() => setActivePage('accueil')}>
-                    <i className="fa-solid fa-arrow-left" /> Voir la Boutique
-                  </button>
-                  <button type="button" className="btn btn-outline" onClick={handleLogout} style={{ color: '#ef4444', borderColor: 'rgba(239,68,68,0.5)' }}>
-                    <i className="fa-solid fa-arrow-right-from-bracket" /> Déconnexion
-                  </button>
-                </div>
-              </div>
-
-              {/* Navigation onglets mobile admin */}
-              <nav className="admin-mobile-chips-nav">
-                {userPerms.dashboard && (
-                  <button type="button" className={`admin-chip-btn ${adminTab === 'dashboard' ? 'active' : ''}`} onClick={() => setAdminTab('dashboard')}><i className="fa-solid fa-chart-line" /> Dashboard</button>
-                )}
-                {userPerms.products && (
-                  <button type="button" className={`admin-chip-btn ${adminTab === 'produits' ? 'active' : ''}`} onClick={() => setAdminTab('produits')}><i className="fa-solid fa-shirt" /> Produits</button>
-                )}
-                {userPerms.orders && (
-                  <button type="button" className={`admin-chip-btn ${adminTab === 'commandes' ? 'active' : ''}`} onClick={() => setAdminTab('commandes')}><i className="fa-solid fa-box" /> Commandes</button>
-                )}
-                {userPerms.messages && (
-                  <button type="button" className={`admin-chip-btn ${adminTab === 'messages' ? 'active' : ''}`} onClick={() => setAdminTab('messages')}><i className="fa-solid fa-headset" /> Messages</button>
-                )}
-                {userPerms.config && (
-                  <button type="button" className={`admin-chip-btn ${adminTab === 'config' ? 'active' : ''}`} onClick={() => setAdminTab('config')}><i className="fa-solid fa-gear" /> Configuration</button>
-                )}
-              </nav>
-
-              {/* TAB : DASHBOARD */}
-              {adminTab === 'dashboard' && (() => {
-                const totalRevenue = orders.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
-                const totalOrders = orders.length;
-                const ordersWithDelivery = orders.filter(o => {
-                  const dt = (o.deliveryType || '').toLowerCase();
-                  return dt.includes('livraison') || (Number(o.deliveryFee) > 0);
-                }).length;
-                const ordersWithoutDelivery = totalOrders - ordersWithDelivery;
-
-                // Nombre de clients inscrits sur le site
-                const registeredClientsCount = usersList.filter(u => {
-                  const r = (u.role || '').toLowerCase();
-                  return r === 'client' || (!r.includes('admin') && !r.includes('fondateur'));
-                }).length;
-
-                const deliveryPct = totalOrders > 0 ? Math.round((ordersWithDelivery / totalOrders) * 100) : 0;
-                const pickupPct = totalOrders > 0 ? (100 - deliveryPct) : 0;
-
-                return (
-                  <div className="admin-section active">
-                    <div style={{ marginBottom: 24 }}>
-                      <h1 style={{ margin: '0 0 6px 0', fontSize: '1.6rem', fontWeight: 800 }}>Tableau de bord</h1>
-                      <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-                        Suivi d'activité et statistiques en temps réel de la boutique <strong>BY_AFRIKA</strong>.
-                      </p>
-                    </div>
-
-                    {/* Grille des KPI Clés Responsive */}
-                    <div className="admin-stats admin-stats-grid">
-                      {/* 1. Chiffre d'Affaires */}
-                      <div className="stat-card" style={{ borderLeft: '4px solid #dfba5c' }}>
-                        <i className="fa-solid fa-coins" style={{ color: '#dfba5c', fontSize: '1.6rem' }} />
-                        <div className="stat-info">
-                          <h3 style={{ color: '#dfba5c', fontSize: '1.45rem', fontWeight: 800 }}>{formatPrice(totalRevenue)}</h3>
-                          <p style={{ fontWeight: 600 }}>Chiffre d'Affaires</p>
-                          <span style={{ fontSize: '0.75rem', color: '#888' }}>Ventes cumulées</span>
-                        </div>
-                      </div>
-
-                      {/* 2. Total Commandes */}
-                      <div className="stat-card" style={{ borderLeft: '4px solid #3b82f6' }}>
-                        <i className="fa-solid fa-box" style={{ color: '#3b82f6', fontSize: '1.6rem' }} />
-                        <div className="stat-info">
-                          <h3 style={{ fontSize: '1.45rem', fontWeight: 800 }}>{totalOrders}</h3>
-                          <p style={{ fontWeight: 600 }}>Total Commandes</p>
-                          <span style={{ fontSize: '0.75rem', color: '#888' }}>Toutes commandes</span>
-                        </div>
-                      </div>
-
-                      {/* 3. Commandes avec Livraison */}
-                      <div className="stat-card" style={{ borderLeft: '4px solid #10b981' }}>
-                        <i className="fa-solid fa-truck-fast" style={{ color: '#10b981', fontSize: '1.6rem' }} />
-                        <div className="stat-info">
-                          <h3 style={{ color: '#10b981', fontSize: '1.45rem', fontWeight: 800 }}>{ordersWithDelivery}</h3>
-                          <p style={{ fontWeight: 600 }}>Avec Livraison</p>
-                          <span style={{ fontSize: '0.75rem', color: '#888' }}>{deliveryPct}% du volume</span>
-                        </div>
-                      </div>
-
-                      {/* 4. Commandes sans Livraison (Retrait Boutique) */}
-                      <div className="stat-card" style={{ borderLeft: '4px solid #f59e0b' }}>
-                        <i className="fa-solid fa-store" style={{ color: '#f59e0b', fontSize: '1.6rem' }} />
-                        <div className="stat-info">
-                          <h3 style={{ color: '#f59e0b', fontSize: '1.45rem', fontWeight: 800 }}>{ordersWithoutDelivery}</h3>
-                          <p style={{ fontWeight: 600 }}>Sans Livraison</p>
-                          <span style={{ fontSize: '0.75rem', color: '#888' }}>Retrait au Showroom ({pickupPct}%)</span>
-                        </div>
-                      </div>
-
-                      {/* 5. Clients Inscrits sur le Site */}
-                      <div className="stat-card" style={{ borderLeft: '4px solid #8b5cf6' }}>
-                        <i className="fa-solid fa-users" style={{ color: '#8b5cf6', fontSize: '1.6rem' }} />
-                        <div className="stat-info">
-                          <h3 style={{ color: '#8b5cf6', fontSize: '1.45rem', fontWeight: 800 }}>{registeredClientsCount}</h3>
-                          <p style={{ fontWeight: 600 }}>Clients Inscrits</p>
-                          <span style={{ fontSize: '0.75rem', color: '#888' }}>Comptes créés sur le site</span>
-                        </div>
-                      </div>
-
-                      {/* 6. Articles en Vente */}
-                      <div className="stat-card" style={{ borderLeft: '4px solid #ec4899' }}>
-                        <i className="fa-solid fa-shirt" style={{ color: '#ec4899', fontSize: '1.6rem' }} />
-                        <div className="stat-info">
-                          <h3 style={{ fontSize: '1.45rem', fontWeight: 800 }}>{products.length}</h3>
-                          <p style={{ fontWeight: 600 }}>Articles au Catalogue</p>
-                          <span style={{ fontSize: '0.75rem', color: '#888' }}>Modèles en stock</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Bloc d'Analyse des Livraisons & Performance Responsive */}
-                    <div className="admin-delivery-card">
-                      <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: '0 0 16px 0', display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <i className="fa-solid fa-chart-pie" style={{ color: '#dfba5c' }} />
-                        Répartition des Modes de Livraison
-                      </h2>
-
-                      {/* Barre visuelle de répartition */}
-                      <div style={{ height: 12, borderRadius: 6, backgroundColor: '#e5e7eb', overflow: 'hidden', display: 'flex', marginBottom: 16 }}>
-                        <div style={{ width: `${deliveryPct}%`, backgroundColor: '#10b981', transition: 'width 0.4s' }} title={`Avec livraison: ${deliveryPct}%`} />
-                        <div style={{ width: `${pickupPct}%`, backgroundColor: '#f59e0b', transition: 'width 0.4s' }} title={`Sans livraison: ${pickupPct}%`} />
-                      </div>
-
-                      <div className="admin-delivery-grid">
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8 }}>
-                          <i className="fa-solid fa-truck-fast" style={{ color: '#10b981', fontSize: '1.4rem' }} />
-                          <div>
-                            <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#166534' }}>{ordersWithDelivery} commande(s) avec livraison</div>
-                            <div style={{ fontSize: '0.78rem', color: '#15803d' }}>{deliveryPct}% des commandes expédiées à domicile</div>
+                                              {/* Bouton supprimer individuel */}
+                                              <button
+                                                type="button"
+                                                className="btn btn-sm btn-outline"
+                                                style={{ color: '#ef4444', borderColor: 'rgba(239, 68, 68, 0.4)' }}
+                                                onClick={() => handleDeleteSingleMessage(m.id)}
+                                                title="Supprimer cette réclamation"
+                                              >
+                                                <i className="fa-solid fa-trash-can" />
+                                              </button>
+                                            </div>
+                                          </td>
+                                        </tr>
+                                      );
+                                    })
+                                  )}
+                                </tbody>
+                              </table>
+                            </div>
                           </div>
-                        </div>
-
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 8 }}>
-                          <i className="fa-solid fa-store" style={{ color: '#f59e0b', fontSize: '1.4rem' }} />
-                          <div>
-                            <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#92400e' }}>{ordersWithoutDelivery} commande(s) sans livraison</div>
-                            <div style={{ fontSize: '0.78rem', color: '#b45309' }}>{pickupPct}% retirées directement au Showroom (0 FCFA)</div>
-                          </div>
-                        </div>
-
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px', background: '#faf5ff', border: '1px solid #e9d5ff', borderRadius: 8 }}>
-                          <i className="fa-solid fa-users" style={{ color: '#8b5cf6', fontSize: '1.4rem' }} />
-                          <div>
-                            <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#6b21a8' }}>{registeredClientsCount} client(s) inscrit(s)</div>
-                            <div style={{ fontSize: '0.78rem', color: '#7e22ce' }}>Membres enregistrés sur la boutique</div>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Raccourcis rapides d'administration */}
-                      <div className="admin-shortcuts-grid">
-                        <button
-                          type="button"
-                          className="btn btn-outline"
-                          onClick={() => setAdminTab('produits')}
-                          style={{ padding: '8px 16px', fontSize: '0.85rem', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                        >
-                          <i className="fa-solid fa-shirt" /> Gérer le catalogue ({products.length} articles)
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-outline"
-                          onClick={() => setAdminTab('commandes')}
-                          style={{ padding: '8px 16px', fontSize: '0.85rem', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                        >
-                          <i className="fa-solid fa-box" /> Consulter les {totalOrders} commandes
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-outline"
-                          onClick={() => { setAdminTab('messages'); setAdminSubTab('roles'); }}
-                          style={{ padding: '8px 16px', fontSize: '0.85rem', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                        >
-                          <i className="fa-solid fa-users-gear" /> Consulter les rôles & équipe
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {/* TAB : PRODUITS */}
-              {adminTab === 'produits' && (
-                <div className="admin-section active">
-                  <div className="admin-section-header">
-                    <h2>Gestion du Catalogue ({products.length})</h2>
-                    <button type="button" className="btn btn-primary" onClick={openAddProductModal}>
-                      <i className="fa-solid fa-plus" /> Ajouter un Vêtement
-                    </button>
-                  </div>
-                  <div className="admin-table-wrapper">
-                    <table className="admin-table">
-                      <thead>
-                        <tr>
-                          <th>Image</th>
-                          <th>Article</th>
-                          <th>Genre</th>
-                          <th>Catégorie</th>
-                          <th>Prix</th>
-                          <th>Stock</th>
-                          <th>Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {products.map(p => (
-                          <tr key={p.id}>
-                            <td data-label="Image">
-                              <img
-                                src={getSafeImage(p.image)}
-                                alt={p.name}
-                                style={{ width: 44, height: 44, borderRadius: 6, objectFit: 'cover', cursor: 'zoom-in' }}
-                                title="Cliquer pour voir en plein écran"
-                                onClick={() => {
-                                  setFullscreenProduct(p);
-                                  setIsImageZoomed(false);
-                                }}
-                              />
-                            </td>
-                            <td data-label="Article"><strong>{p.name}</strong></td>
-                            <td data-label="Genre"><span className="badge-type">{p.genre}</span></td>
-                            <td data-label="Catégorie">{p.category}</td>
-                            <td data-label="Prix"><strong style={{ color: '#c49a26' }}>{formatPrice(p.price)}</strong></td>
-                            <td data-label="Stock">{p.stock} pcs</td>
-                            <td data-label="Actions">
-                              <button type="button" className="btn btn-sm btn-outline" style={{ marginRight: 6 }} onClick={() => openEditProductModal(p)}><i className="fa-solid fa-pen-to-square" /> Modifier</button>
-                              <button type="button" className="btn btn-sm btn-outline" style={{ color: '#ef4444' }} onClick={() => handleDeleteProduct(p.id)}><i className="fa-solid fa-trash-can" /> Supprimer</button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {/* TAB : COMMANDES */}
-              {adminTab === 'commandes' && (
-                <div className="admin-section active">
-                  <div className="admin-section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
-                    <h2>Gestion des Commandes Clients ({orders.length})</h2>
-                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                      {orders.some(o => o.status === 'Annulée' || o.status === 'Invalidée' || o.status === 'Invalidation Réglée') && (
-                        <button
-                          type="button"
-                          className="btn btn-outline"
-                          onClick={handleDeleteCanceledOrders}
-                          style={{
-                            color: '#ef4444',
-                            borderColor: 'rgba(239, 68, 68, 0.4)',
-                            background: 'rgba(239, 68, 68, 0.08)',
-                            fontSize: '0.82rem',
-                            fontWeight: 700,
-                            padding: '7px 14px',
-                            borderRadius: 8,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 6
-                          }}
-                        >
-                          <i className="fa-solid fa-ban" /> Supprimer les invalidations
-                        </button>
-                      )}
-                      {orders.length > 0 && (
-                        <button
-                          type="button"
-                          className="btn btn-outline"
-                          onClick={handleClearAllOrdersAdmin}
-                          style={{
-                            color: '#ef4444',
-                            borderColor: '#ef4444',
-                            background: 'rgba(239, 68, 68, 0.05)',
-                            fontSize: '0.82rem',
-                            fontWeight: 700,
-                            padding: '7px 14px',
-                            borderRadius: 8,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 6
-                          }}
-                        >
-                          <i className="fa-solid fa-trash-can" /> Supprimer tout l'historique
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  <div className="admin-table-wrapper">
-                    <table className="admin-table">
-                      <thead>
-                        <tr>
-                          <th>N° Commande</th>
-                          <th>Date</th>
-                          <th>Client</th>
-                          <th>Téléphone</th>
-                          <th>Mode</th>
-                          <th>Total</th>
-                          <th>Statut</th>
-                          <th>Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {orders.length === 0 ? (
-                          <tr><td colSpan={8} style={{ textAlign: 'center', padding: 30 }}>Aucune commande enregistrée pour le moment.</td></tr>
                         ) : (
-                          orders.map(o => (
-                            <tr key={o.id}>
-                              <td data-label="N° Commande"><strong>{o.id}</strong></td>
-                              <td data-label="Date">{new Date(o.createdAt).toLocaleDateString('fr-FR')}</td>
-                              <td data-label="Client">{o.customer?.name}</td>
-                              <td data-label="Téléphone">
-                                {o.customer?.phone ? (
-                                  <a href={`https://wa.me/${o.customer.phone.replace(/[^0-9]/g, '')}`} target="_blank" rel="noreferrer" style={{ color: '#25D366', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                    <i className="fa-brands fa-whatsapp" /> {o.customer.phone}
-                                  </a>
-                                ) : '-'}
-                              </td>
-                              <td data-label="Mode"><span className="badge-type">{o.deliveryType || 'Retrait'}</span></td>
-                              <td data-label="Total"><strong style={{ color: '#c49a26' }}>{formatPrice(o.total)}</strong></td>
-                              <td data-label="Statut">
-                                <select
-                                  value={o.status}
-                                  onChange={async (e) => {
-                                    const val = e.target.value;
-                                    setOrders(prev => prev.map(item => item.id === o.id ? { ...item, status: val } : item));
-                                    try {
-                                      await supabase.from('orders').update({ status: val }).eq('id', o.id);
-                                    } catch (err) { }
-                                    showToast(`Commande ${o.id} passée à : ${val}`);
-                                  }}
-                                  className="form-input"
-                                  style={{ padding: '6px 10px', fontSize: '0.85rem', width: 'auto', minWidth: 130 }}
-                                >
-                                  <option value="Reçue">Reçue</option>
-                                  <option value="En préparation">En préparation</option>
-                                  <option value="En livraison">En livraison</option>
-                                  <option value="Livrée">Livrée</option>
-                                  <option value="Annulée">Annulée</option>
-                                  <option value="Invalidée">Invalidée</option>
-                                  <option value="Invalidation Réglée">Invalidation Réglée</option>
-                                </select>
-                              </td>
-                              <td data-label="Actions">
-                                {(o.status === 'Annulée' || o.status === 'Invalidée') && (
-                                  <button
-                                    type="button"
-                                    className="btn btn-sm btn-outline"
-                                    style={{ color: '#22c55e', borderColor: '#22c55e', marginRight: 6 }}
-                                    onClick={async () => {
-                                      setOrders(prev => prev.map(item => item.id === o.id ? { ...item, status: 'Invalidation Réglée' } : item));
-                                      try { await supabase.from('orders').update({ status: 'Invalidation Réglée' }).eq('id', o.id); } catch (e) { }
-                                      showToast(`Invalidation de la commande ${o.id} marquée comme réglée !`);
-                                    }}
-                                    title="Déclarer l'invalidation de cette commande comme réglée"
-                                  >
-                                    <i className="fa-solid fa-check" /> Invalidation réglée
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  className="btn btn-sm btn-outline"
-                                  style={{ color: '#ef4444', borderColor: 'rgba(239, 68, 68, 0.4)' }}
-                                  onClick={() => handleDeleteSingleOrder(o.id)}
-                                  title="Supprimer cette commande"
-                                >
-                                  <i className="fa-solid fa-trash-can" /> Supprimer
-                                </button>
-                              </td>
-                            </tr>
-                          ))
+                          <div>
+                            <div className="admin-section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
+                              <div>
+                                <h2 style={{ margin: 0 }}>Membres de l'équipe et Rôles</h2>
+                                <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: '4px 0 0' }}>
+                                  Définissez et limitez les accès autorisés pour chaque collaborateur.
+                                </p>
+                              </div>
+                              <button type="button" className="btn btn-primary" onClick={openAddRoleModal}>
+                                <i className="fa-solid fa-user-plus" /> Ajouter un Rôle
+                              </button>
+                            </div>
+                            <div className="admin-table-wrapper">
+                              <table className="admin-table">
+                                <thead>
+                                  <tr>
+                                    <th>Nom</th>
+                                    <th>Email</th>
+                                    <th>Rôle Actuel</th>
+                                    <th>Accès Autorisés (Limités par l'Admin)</th>
+                                    <th style={{ textAlign: 'right' }}>Actions</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {usersList.map(u => {
+                                    const isFounder = isFounderAdminEmail(u.email);
+                                    const perms = u.permissions || getEffectivePermissions(u);
+                                    return (
+                                      <tr key={u.id}>
+                                        <td data-label="Nom"><strong>{u.name}</strong></td>
+                                        <td data-label="Email">{u.email}</td>
+                                        <td data-label="Rôle">
+                                          <span className="badge-type" style={isFounder ? { background: '#dfba5c', color: '#111', fontWeight: 700 } : {}}>
+                                            {u.role}
+                                          </span>
+                                        </td>
+                                        <td data-label="Accès Autorisés">
+                                          {isFounder ? (
+                                            <span style={{ fontSize: '0.8rem', color: '#dfba5c', fontWeight: 700 }}>
+                                              <i className="fa-solid fa-lock-open" style={{ marginRight: 4 }} /> Accès Total Illimité
+                                            </span>
+                                          ) : (
+                                            <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                                              {perms.dashboard && <span style={{ fontSize: '0.72rem', background: 'rgba(59, 130, 246, 0.1)', color: '#2563eb', padding: '2px 6px', borderRadius: 4, fontWeight: 600 }}>Stats</span>}
+                                              {perms.products && <span style={{ fontSize: '0.72rem', background: 'rgba(245, 158, 11, 0.1)', color: '#d97706', padding: '2px 6px', borderRadius: 4, fontWeight: 600 }}>Catalogue</span>}
+                                              {perms.orders && <span style={{ fontSize: '0.72rem', background: 'rgba(16, 185, 129, 0.1)', color: '#059669', padding: '2px 6px', borderRadius: 4, fontWeight: 600 }}>Commandes</span>}
+                                              {perms.messages && <span style={{ fontSize: '0.72rem', background: 'rgba(139, 92, 246, 0.1)', color: '#7c3aed', padding: '2px 6px', borderRadius: 4, fontWeight: 600 }}>SAV</span>}
+                                              {perms.config && <span style={{ fontSize: '0.72rem', background: 'rgba(100, 116, 139, 0.1)', color: '#475569', padding: '2px 6px', borderRadius: 4, fontWeight: 600 }}>Config</span>}
+                                              {perms.roles && <span style={{ fontSize: '0.72rem', background: 'rgba(239, 68, 68, 0.1)', color: '#dc2626', padding: '2px 6px', borderRadius: 4, fontWeight: 600 }}>Rôles</span>}
+                                            </div>
+                                          )}
+                                        </td>
+                                        <td data-label="Actions" style={{ textAlign: 'right' }}>
+                                          {isFounder ? (
+                                            <span style={{ fontSize: '0.8rem', color: '#dfba5c', fontWeight: 600 }}>
+                                              <i className="fa-solid fa-crown" style={{ marginRight: 4 }} /> Propriétaire
+                                            </span>
+                                          ) : (
+                                            <div style={{ display: 'inline-flex', gap: 6 }}>
+                                              <button
+                                                type="button"
+                                                className="btn btn-sm btn-outline"
+                                                style={{ color: '#0284c7', borderColor: 'rgba(2, 132, 199, 0.4)', padding: '4px 10px', fontSize: '0.8rem' }}
+                                                onClick={() => openEditRoleModal(u)}
+                                                title="Modifier les accès et permissions"
+                                              >
+                                                <i className="fa-solid fa-sliders" style={{ marginRight: 4 }} /> Modifier accès
+                                              </button>
+                                              <button
+                                                type="button"
+                                                className="btn btn-sm btn-outline"
+                                                style={{ color: '#ef4444', borderColor: 'rgba(239, 68, 68, 0.4)', padding: '4px 10px', fontSize: '0.8rem' }}
+                                                onClick={() => handleDeleteUser(u.id, u.email)}
+                                                title="Supprimer ce membre / rôle"
+                                              >
+                                                <i className="fa-solid fa-trash-can" style={{ marginRight: 4 }} /> Retirer
+                                              </button>
+                                            </div>
+                                          )}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
                         )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              )}
-
-              {/* TAB : MESSAGES & RÉCLAMATIONS */}
-              {adminTab === 'messages' && (
-                <div className="admin-section active">
-                  <div className="admin-subtabs-bar">
-                    <button type="button" className={`admin-subtab-btn ${adminSubTab === 'messages' ? 'active' : ''}`} onClick={() => setAdminSubTab('messages')}>
-                      <i className="fa-solid fa-headset" /> Messages, Réclamations & Invalidations
-                    </button>
-                    {userPerms.roles && (
-                      <button type="button" className={`admin-subtab-btn ${adminSubTab === 'roles' ? 'active' : ''}`} onClick={() => setAdminSubTab('roles')}>
-                        <i className="fa-solid fa-users-gear" /> Gestion des Rôles & Accès
-                      </button>
+                      </div>
                     )}
-                  </div>
 
-                  {adminSubTab === 'messages' ? (
-                    <div>
-                      <div className="admin-section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
-                        <div>
-                          <h2 style={{ margin: 0 }}>Réclamations & Invalidations Clients ({messages.filter(m => m.id !== 'system_byafrika_config' && m.subject !== 'SYSTEM_CONFIG').length})</h2>
-                          <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', margin: '4px 0 0' }}>
-                            {messages.filter(m => m.id !== 'system_byafrika_config' && m.subject !== 'SYSTEM_CONFIG' && (m.status === 'Réglée' || m.status === 'Réglé')).length} réglée(s) • {messages.filter(m => m.id !== 'system_byafrika_config' && m.subject !== 'SYSTEM_CONFIG' && m.status !== 'Réglée' && m.status !== 'Réglé').length} en attente
-                          </p>
-                        </div>
-                        {messages.filter(m => m.id !== 'system_byafrika_config' && m.subject !== 'SYSTEM_CONFIG').length > 0 && (
+                    {/* TAB : CONFIGURATION */}
+                    {adminTab === 'config' && (
+                      <div className="admin-section active">
+                        <div className="config-header-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
+                          <h2 style={{ margin: 0 }}>Configuration Générale & Réseaux Sociaux</h2>
                           <button
                             type="button"
-                            className="btn btn-outline"
-                            onClick={handleClearMessagesHistory}
-                            style={{
-                              color: '#ef4444',
-                              borderColor: '#ef4444',
-                              background: 'rgba(239, 68, 68, 0.08)',
-                              fontSize: '0.85rem',
-                              fontWeight: 700,
-                              padding: '8px 16px',
-                              borderRadius: 8,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 6
-                            }}
+                            onClick={handleSaveConfig}
+                            className="btn btn-primary"
+                            style={{ padding: '10px 22px', fontWeight: 700, borderRadius: 8, display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer', boxShadow: '0 4px 12px rgba(184, 134, 11, 0.25)' }}
                           >
-                            <i className="fa-solid fa-trash-can" /> Supprimer l'historique des invalidations
+                            <i className="fa-solid fa-floppy-disk" /> Enregistrer la configuration
                           </button>
-                        )}
-                      </div>
-
-                      <div className="admin-table-wrapper">
-                        <table className="admin-table">
-                          <thead>
-                            <tr>
-                              <th>Date</th>
-                              <th>Client</th>
-                              <th>Motif</th>
-                              <th>Message / Détails</th>
-                              <th>Statut</th>
-                              <th>Actions</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {messages.filter(m => m.id !== 'system_byafrika_config' && m.subject !== 'SYSTEM_CONFIG').length === 0 ? (
-                              <tr>
-                                <td colSpan={6} style={{ textAlign: 'center', padding: 36, color: 'var(--text-secondary)' }}>
-                                  <i className="fa-solid fa-circle-check" style={{ fontSize: '2rem', color: '#22c55e', display: 'block', marginBottom: 10 }} />
-                                  Aucune réclamation ou invalidation enregistrée. Tout est en ordre !
-                                </td>
-                              </tr>
-                            ) : (
-                              messages.filter(m => m.id !== 'system_byafrika_config' && m.subject !== 'SYSTEM_CONFIG').map(m => {
-                                const isResolved = m.status === 'Réglée' || m.status === 'Réglé';
-                                return (
-                                  <tr key={m.id} style={isResolved ? { opacity: 0.85, background: 'rgba(34, 197, 94, 0.03)' } : {}}>
-                                    <td data-label="Date">{new Date(m.createdAt || m.created_at || Date.now()).toLocaleDateString('fr-FR')}</td>
-                                    <td data-label="Client">
-                                      <strong>{m.name}</strong>
-                                      {m.orderId && <div style={{ fontSize: '0.78rem', color: '#dfba5c' }}>Cmd: {m.orderId}</div>}
-                                      {m.email && <div style={{ fontSize: '0.78rem', color: '#888' }}>{m.email}</div>}
-                                      <div style={{ fontSize: '0.8rem', color: '#aaa' }}>{m.phone}</div>
-                                    </td>
-                                    <td data-label="Motif">
-                                      <span className="badge-type">{m.type || 'Réclamation'}</span>
-                                    </td>
-                                    <td data-label="Message" style={{ maxWidth: 280, wordBreak: 'break-word' }}>
-                                      {m.message}
-                                    </td>
-                                    <td data-label="Statut">
-                                      {isResolved ? (
-                                        <span
-                                          className="badge-type"
-                                          style={{
-                                            background: 'rgba(34, 197, 94, 0.15)',
-                                            color: '#22c55e',
-                                            borderColor: 'rgba(34, 197, 94, 0.4)',
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            gap: 4
-                                          }}
-                                        >
-                                          <i className="fa-solid fa-circle-check" /> Réglée
-                                        </span>
-                                      ) : (
-                                        <span
-                                          className="badge-type"
-                                          style={{
-                                            background: 'rgba(234, 179, 8, 0.15)',
-                                            color: '#eab308',
-                                            borderColor: 'rgba(234, 179, 8, 0.4)',
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            gap: 4
-                                          }}
-                                        >
-                                          <i className="fa-solid fa-clock" /> En attente
-                                        </span>
-                                      )}
-                                    </td>
-                                    <td data-label="Actions">
-                                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                                        {/* Bouton pour déclarer que l'invalidation est réglée */}
-                                        <button
-                                          type="button"
-                                          className={`btn btn-sm ${isResolved ? 'btn-outline' : 'btn-primary'}`}
-                                          style={isResolved ? { borderColor: '#22c55e', color: '#22c55e', background: 'rgba(34, 197, 94, 0.08)' } : {}}
-                                          onClick={() => handleToggleResolveMessage(m.id)}
-                                          title={isResolved ? "Cliquer pour réouvrir cette invalidation" : "Cliquer pour déclarer cette invalidation réglée"}
-                                        >
-                                          <i className={`fa-solid ${isResolved ? 'fa-circle-check' : 'fa-check'}`} />
-                                          {isResolved ? ' Invalidation réglée' : ' Marquer réglée'}
-                                        </button>
-
-                                        {/* Contact direct WhatsApp */}
-                                        {m.phone && (
-                                          <a
-                                            href={`https://wa.me/${m.phone.replace(/[^0-9]/g, '')}`}
-                                            target="_blank"
-                                            rel="noreferrer"
-                                            className="btn btn-sm btn-outline"
-                                            style={{ color: '#25D366', borderColor: '#25D366', display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                                            title="Répondre au client sur WhatsApp"
-                                          >
-                                            <i className="fa-brands fa-whatsapp" />
-                                          </a>
-                                        )}
-
-                                        {/* Bouton supprimer individuel */}
-                                        <button
-                                          type="button"
-                                          className="btn btn-sm btn-outline"
-                                          style={{ color: '#ef4444', borderColor: 'rgba(239, 68, 68, 0.4)' }}
-                                          onClick={() => handleDeleteSingleMessage(m.id)}
-                                          title="Supprimer cette réclamation"
-                                        >
-                                          <i className="fa-solid fa-trash-can" />
-                                        </button>
-                                      </div>
-                                    </td>
-                                  </tr>
-                                );
-                              })
-                            )}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  ) : (
-                    <div>
-                      <div className="admin-section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
-                        <div>
-                          <h2 style={{ margin: 0 }}>Membres de l'équipe et Rôles</h2>
-                          <p style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', margin: '4px 0 0' }}>
-                            Définissez et limitez les accès autorisés pour chaque collaborateur.
-                          </p>
                         </div>
-                        <button type="button" className="btn btn-primary" onClick={openAddRoleModal}>
-                          <i className="fa-solid fa-user-plus" /> Ajouter un Rôle
-                        </button>
+
+                        <form className="form-stack" onSubmit={handleSaveConfig}>
+                          {/* Section 1 : Informations Générales */}
+                          <div className="config-section">
+                            <h3><i className="fa-solid fa-store" /> Informations générales</h3>
+                            <div className="form-grid">
+                              <div className="form-group">
+                                <label className="form-label">Nom du site / boutique</label>
+                                <input
+                                  type="text"
+                                  className="form-input"
+                                  value={config.siteName || ''}
+                                  onChange={e => setConfig({ ...config, siteName: e.target.value })}
+                                  placeholder="BY_AFRIKA"
+                                />
+                              </div>
+                              <div className="form-group">
+                                <label className="form-label">Slogan</label>
+                                <input
+                                  type="text"
+                                  className="form-input"
+                                  value={config.slogan || ''}
+                                  onChange={e => setConfig({ ...config, slogan: e.target.value })}
+                                  placeholder="Portez vos origines avec confiance"
+                                />
+                              </div>
+                              <div className="form-group full-width">
+                                <label className="form-label">Description du site</label>
+                                <textarea
+                                  className="form-input"
+                                  rows={3}
+                                  value={config.description || ''}
+                                  onChange={e => setConfig({ ...config, description: e.target.value })}
+                                  placeholder="Description de la boutique..."
+                                />
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Section 2 : Contact & Showroom */}
+                          <div className="config-section">
+                            <h3><i className="fa-solid fa-address-book" /> Contact & Showroom</h3>
+                            <div className="form-grid">
+                              <div className="form-group">
+                                <label className="form-label">Numéro de Téléphone</label>
+                                <input
+                                  type="tel"
+                                  className="form-input"
+                                  value={config.phone || ''}
+                                  onChange={e => setConfig({ ...config, phone: e.target.value })}
+                                  placeholder="+221 77 000 00 00"
+                                />
+                              </div>
+                              <div className="form-group">
+                                <label className="form-label">Email de Contact</label>
+                                <input
+                                  type="email"
+                                  className="form-input"
+                                  value={config.email || ''}
+                                  onChange={e => setConfig({ ...config, email: e.target.value })}
+                                  placeholder="contact@byafrica.com"
+                                />
+                              </div>
+                              <div className="form-group full-width">
+                                <label className="form-label">Adresse / Showroom</label>
+                                <input
+                                  type="text"
+                                  className="form-input"
+                                  value={config.address || ''}
+                                  onChange={e => setConfig({ ...config, address: e.target.value })}
+                                  placeholder="Dakar, Sénégal"
+                                />
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Section 3 : Réseaux Sociaux & Liens Directs (Contrôle Admin Restoré) */}
+                          <div className="config-section">
+                            <h3><i className="fa-solid fa-share-nodes" /> Réseaux Sociaux & Liens Directs</h3>
+                            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: 20 }}>
+                              Configurez les liens et numéros de vos pages sociales. Ils s'actualisent en direct sur le pied de page et la page de contact.
+                            </p>
+                            <div className="form-grid">
+                              <div className="form-group">
+                                <label className="form-label"><i className="fa-brands fa-whatsapp" style={{ color: '#25D366' }} /> WhatsApp (Numéro international ou lien)</label>
+                                <input
+                                  type="text"
+                                  className="form-input"
+                                  value={config.whatsapp || ''}
+                                  onChange={e => setConfig({ ...config, whatsapp: e.target.value })}
+                                  placeholder="+221770000000"
+                                />
+                              </div>
+                              <div className="form-group">
+                                <label className="form-label"><i className="fa-brands fa-instagram" style={{ color: '#E4405F' }} /> Instagram (URL complète)</label>
+                                <input
+                                  type="url"
+                                  className="form-input"
+                                  value={config.instagram || ''}
+                                  onChange={e => setConfig({ ...config, instagram: e.target.value })}
+                                  placeholder="https://instagram.com/byafrika"
+                                />
+                              </div>
+                              <div className="form-group">
+                                <label className="form-label"><i className="fa-brands fa-facebook" style={{ color: '#1877F2' }} /> Facebook (URL complète)</label>
+                                <input
+                                  type="url"
+                                  className="form-input"
+                                  value={config.facebook || ''}
+                                  onChange={e => setConfig({ ...config, facebook: e.target.value })}
+                                  placeholder="https://facebook.com/byafrika"
+                                />
+                              </div>
+                              <div className="form-group">
+                                <label className="form-label"><i className="fa-brands fa-tiktok" /> TikTok (URL complète)</label>
+                                <input
+                                  type="url"
+                                  className="form-input"
+                                  value={config.tiktok || ''}
+                                  onChange={e => setConfig({ ...config, tiktok: e.target.value })}
+                                  placeholder="https://tiktok.com/@byafrika"
+                                />
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Section 4 : Catégories d'articles */}
+                          <div className="config-section">
+                            <h3><i className="fa-solid fa-tags" /> Catégories d'articles</h3>
+                            <div id="config-categories-list" className="categories-list" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
+                              {(config.categories || []).map((cat, idx) => (
+                                <span key={idx} className="category-tag" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '6px 14px', background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 20, fontSize: '0.85rem' }}>
+                                  {cat}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveCategory(cat)}
+                                    style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: 0, marginLeft: 4 }}
+                                    title={`Supprimer ${cat}`}
+                                  >
+                                    <i className="fa-solid fa-xmark" />
+                                  </button>
+                                </span>
+                              ))}
+                            </div>
+                            <div className="config-add-category" style={{ display: 'flex', gap: 10, maxWidth: 450 }}>
+                              <input
+                                type="text"
+                                className="form-input"
+                                placeholder="Nouvelle catégorie (ex: Chemises)"
+                                value={newCategoryName}
+                                onChange={e => setNewCategoryName(e.target.value)}
+                                onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddCategory(e); } }}
+                              />
+                              <button type="button" className="btn btn-primary" onClick={handleAddCategory}>
+                                <i className="fa-solid fa-plus" /> Ajouter
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Section 5 : Frais de Livraison */}
+                          <div className="config-section">
+                            <h3><i className="fa-solid fa-truck-fast" /> Frais de Livraison</h3>
+                            <div className="form-group" style={{ maxWidth: 350 }}>
+                              <label className="form-label">Frais forfaitaire de livraison (FCFA)</label>
+                              <input
+                                type="number"
+                                className="form-input"
+                                value={config.deliveryFee || 0}
+                                onChange={e => setConfig({ ...config, deliveryFee: Number(e.target.value) })}
+                                placeholder="2000"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="form-actions" style={{ marginTop: 24, textAlign: 'center', padding: '16px', background: 'rgba(16, 185, 129, 0.05)', borderRadius: 8, border: '1px solid rgba(16, 185, 129, 0.2)' }}>
+                            <p style={{ fontSize: '0.88rem', color: '#10b981', margin: 0, fontWeight: 600 }}>
+                              <i className="fa-solid fa-circle-check" style={{ marginRight: 6 }} />
+                              Vos modifications sont automatiquement sauvegardées en temps réel.
+                            </p>
+                          </div>
+                        </form>
                       </div>
-                      <div className="admin-table-wrapper">
-                        <table className="admin-table">
-                          <thead>
-                            <tr>
-                              <th>Nom</th>
-                              <th>Email</th>
-                              <th>Rôle Actuel</th>
-                              <th>Accès Autorisés (Limités par l'Admin)</th>
-                              <th style={{ textAlign: 'right' }}>Actions</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {usersList.map(u => {
-                              const isFounder = isFounderAdminEmail(u.email);
-                              const perms = u.permissions || getEffectivePermissions(u);
-                              return (
-                                <tr key={u.id}>
-                                  <td data-label="Nom"><strong>{u.name}</strong></td>
-                                  <td data-label="Email">{u.email}</td>
-                                  <td data-label="Rôle">
-                                    <span className="badge-type" style={isFounder ? { background: '#dfba5c', color: '#111', fontWeight: 700 } : {}}>
-                                      {u.role}
-                                    </span>
-                                  </td>
-                                  <td data-label="Accès Autorisés">
-                                    {isFounder ? (
-                                      <span style={{ fontSize: '0.8rem', color: '#dfba5c', fontWeight: 700 }}>
-                                        <i className="fa-solid fa-lock-open" style={{ marginRight: 4 }} /> Accès Total Illimité
-                                      </span>
-                                    ) : (
-                                      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                                        {perms.dashboard && <span style={{ fontSize: '0.72rem', background: 'rgba(59, 130, 246, 0.1)', color: '#2563eb', padding: '2px 6px', borderRadius: 4, fontWeight: 600 }}>Stats</span>}
-                                        {perms.products && <span style={{ fontSize: '0.72rem', background: 'rgba(245, 158, 11, 0.1)', color: '#d97706', padding: '2px 6px', borderRadius: 4, fontWeight: 600 }}>Catalogue</span>}
-                                        {perms.orders && <span style={{ fontSize: '0.72rem', background: 'rgba(16, 185, 129, 0.1)', color: '#059669', padding: '2px 6px', borderRadius: 4, fontWeight: 600 }}>Commandes</span>}
-                                        {perms.messages && <span style={{ fontSize: '0.72rem', background: 'rgba(139, 92, 246, 0.1)', color: '#7c3aed', padding: '2px 6px', borderRadius: 4, fontWeight: 600 }}>SAV</span>}
-                                        {perms.config && <span style={{ fontSize: '0.72rem', background: 'rgba(100, 116, 139, 0.1)', color: '#475569', padding: '2px 6px', borderRadius: 4, fontWeight: 600 }}>Config</span>}
-                                        {perms.roles && <span style={{ fontSize: '0.72rem', background: 'rgba(239, 68, 68, 0.1)', color: '#dc2626', padding: '2px 6px', borderRadius: 4, fontWeight: 600 }}>Rôles</span>}
-                                      </div>
-                                    )}
-                                  </td>
-                                  <td data-label="Actions" style={{ textAlign: 'right' }}>
-                                    {isFounder ? (
-                                      <span style={{ fontSize: '0.8rem', color: '#dfba5c', fontWeight: 600 }}>
-                                        <i className="fa-solid fa-crown" style={{ marginRight: 4 }} /> Propriétaire
-                                      </span>
-                                    ) : (
-                                      <div style={{ display: 'inline-flex', gap: 6 }}>
-                                        <button
-                                          type="button"
-                                          className="btn btn-sm btn-outline"
-                                          style={{ color: '#0284c7', borderColor: 'rgba(2, 132, 199, 0.4)', padding: '4px 10px', fontSize: '0.8rem' }}
-                                          onClick={() => openEditRoleModal(u)}
-                                          title="Modifier les accès et permissions"
-                                        >
-                                          <i className="fa-solid fa-sliders" style={{ marginRight: 4 }} /> Modifier accès
-                                        </button>
-                                        <button
-                                          type="button"
-                                          className="btn btn-sm btn-outline"
-                                          style={{ color: '#ef4444', borderColor: 'rgba(239, 68, 68, 0.4)', padding: '4px 10px', fontSize: '0.8rem' }}
-                                          onClick={() => handleDeleteUser(u.id, u.email)}
-                                          title="Supprimer ce membre / rôle"
-                                        >
-                                          <i className="fa-solid fa-trash-can" style={{ marginRight: 4 }} /> Retirer
-                                        </button>
-                                      </div>
-                                    )}
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  )}
+                    )}
+                  </main>
                 </div>
-              )}
-
-              {/* TAB : CONFIGURATION */}
-              {adminTab === 'config' && (
-                <div className="admin-section active">
-                  <div className="config-header-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
-                    <h2 style={{ margin: 0 }}>Configuration Générale & Réseaux Sociaux</h2>
-                    <button
-                      type="button"
-                      onClick={handleSaveConfig}
-                      className="btn btn-primary"
-                      style={{ padding: '10px 22px', fontWeight: 700, borderRadius: 8, display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer', boxShadow: '0 4px 12px rgba(184, 134, 11, 0.25)' }}
-                    >
-                      <i className="fa-solid fa-floppy-disk" /> Enregistrer la configuration
-                    </button>
+              </div>
+              ) : (
+              /* ============================================================ */
+              /* VUE 3 : ÉCRAN DE VERROUILLAGE ADMINISTRATEUR (SÉCURITÉ)       */
+              /* ============================================================ */
+              <div id="admin-gate-screen" style={{ minHeight: '80vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '40px 20px', background: 'var(--bg-main)' }}>
+                <div style={{ maxWidth: 440, width: '100%', background: '#ffffff', borderRadius: 12, padding: 32, boxShadow: '0 10px 30px rgba(0,0,0,0.1)', border: '1px solid #e5e7eb', textAlign: 'center' }}>
+                  <div style={{ width: 64, height: 64, borderRadius: '50%', background: '#111', color: '#dfba5c', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.8rem', marginBottom: 20 }}>
+                    <i className="fa-solid fa-shield-halved" />
                   </div>
-
-                  <form className="form-stack" onSubmit={handleSaveConfig}>
-                    {/* Section 1 : Informations Générales */}
-                    <div className="config-section">
-                      <h3><i className="fa-solid fa-store" /> Informations générales</h3>
-                      <div className="form-grid">
-                        <div className="form-group">
-                          <label className="form-label">Nom du site / boutique</label>
-                          <input
-                            type="text"
-                            className="form-input"
-                            value={config.siteName || ''}
-                            onChange={e => setConfig({ ...config, siteName: e.target.value })}
-                            placeholder="BY_AFRIKA"
-                          />
-                        </div>
-                        <div className="form-group">
-                          <label className="form-label">Slogan</label>
-                          <input
-                            type="text"
-                            className="form-input"
-                            value={config.slogan || ''}
-                            onChange={e => setConfig({ ...config, slogan: e.target.value })}
-                            placeholder="Portez vos origines avec confiance"
-                          />
-                        </div>
-                        <div className="form-group full-width">
-                          <label className="form-label">Description du site</label>
-                          <textarea
-                            className="form-input"
-                            rows={3}
-                            value={config.description || ''}
-                            onChange={e => setConfig({ ...config, description: e.target.value })}
-                            placeholder="Description de la boutique..."
-                          />
-                        </div>
-                      </div>
+                  <h2 style={{ fontSize: '1.4rem', fontWeight: 800, marginBottom: 8, color: '#111' }}>Espace d'Administration Sécurisé</h2>
+                  <p style={{ color: '#6b7280', fontSize: '0.9rem', marginBottom: 24 }}>
+                    Cet espace est strictement réservé à la direction et aux gestionnaires de la boutique <strong>BY_AFRIKA</strong>.
+                  </p>
+                  <form onSubmit={handleAdminLoginForm} style={{ textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 16 }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#374151', marginBottom: 6 }}>Identifiant Administrateur</label>
+                      <input
+                        type="email"
+                        name="adminEmail"
+                        required
+                        placeholder="admin@byafrika.com"
+                        style={{ width: '100%', padding: '12px 14px', borderRadius: 8, border: '1px solid #d1d5db', fontSize: '0.95rem' }}
+                      />
                     </div>
-
-                    {/* Section 2 : Contact & Showroom */}
-                    <div className="config-section">
-                      <h3><i className="fa-solid fa-address-book" /> Contact & Showroom</h3>
-                      <div className="form-grid">
-                        <div className="form-group">
-                          <label className="form-label">Numéro de Téléphone</label>
-                          <input
-                            type="tel"
-                            className="form-input"
-                            value={config.phone || ''}
-                            onChange={e => setConfig({ ...config, phone: e.target.value })}
-                            placeholder="+221 77 000 00 00"
-                          />
-                        </div>
-                        <div className="form-group">
-                          <label className="form-label">Email de Contact</label>
-                          <input
-                            type="email"
-                            className="form-input"
-                            value={config.email || ''}
-                            onChange={e => setConfig({ ...config, email: e.target.value })}
-                            placeholder="contact@byafrica.com"
-                          />
-                        </div>
-                        <div className="form-group full-width">
-                          <label className="form-label">Adresse / Showroom</label>
-                          <input
-                            type="text"
-                            className="form-input"
-                            value={config.address || ''}
-                            onChange={e => setConfig({ ...config, address: e.target.value })}
-                            placeholder="Dakar, Sénégal"
-                          />
-                        </div>
+                    <div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                        <label style={{ fontSize: '0.85rem', fontWeight: 600, color: '#374151', margin: 0 }}>Mot de passe</label>
+                        <button
+                          type="button"
+                          onClick={() => setShowAdminPassword(!showAdminPassword)}
+                          style={{ background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: 4 }}
+                        >
+                          <i className={`fa-solid ${showAdminPassword ? 'fa-eye-slash' : 'fa-eye'}`} /> {showAdminPassword ? 'Masquer' : 'Afficher'}
+                        </button>
                       </div>
-                    </div>
-
-                    {/* Section 3 : Réseaux Sociaux & Liens Directs (Contrôle Admin Restoré) */}
-                    <div className="config-section">
-                      <h3><i className="fa-solid fa-share-nodes" /> Réseaux Sociaux & Liens Directs</h3>
-                      <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: 20 }}>
-                        Configurez les liens et numéros de vos pages sociales. Ils s'actualisent en direct sur le pied de page et la page de contact.
-                      </p>
-                      <div className="form-grid">
-                        <div className="form-group">
-                          <label className="form-label"><i className="fa-brands fa-whatsapp" style={{ color: '#25D366' }} /> WhatsApp (Numéro international ou lien)</label>
-                          <input
-                            type="text"
-                            className="form-input"
-                            value={config.whatsapp || ''}
-                            onChange={e => setConfig({ ...config, whatsapp: e.target.value })}
-                            placeholder="+221770000000"
-                          />
-                        </div>
-                        <div className="form-group">
-                          <label className="form-label"><i className="fa-brands fa-instagram" style={{ color: '#E4405F' }} /> Instagram (URL complète)</label>
-                          <input
-                            type="url"
-                            className="form-input"
-                            value={config.instagram || ''}
-                            onChange={e => setConfig({ ...config, instagram: e.target.value })}
-                            placeholder="https://instagram.com/byafrika"
-                          />
-                        </div>
-                        <div className="form-group">
-                          <label className="form-label"><i className="fa-brands fa-facebook" style={{ color: '#1877F2' }} /> Facebook (URL complète)</label>
-                          <input
-                            type="url"
-                            className="form-input"
-                            value={config.facebook || ''}
-                            onChange={e => setConfig({ ...config, facebook: e.target.value })}
-                            placeholder="https://facebook.com/byafrika"
-                          />
-                        </div>
-                        <div className="form-group">
-                          <label className="form-label"><i className="fa-brands fa-tiktok" /> TikTok (URL complète)</label>
-                          <input
-                            type="url"
-                            className="form-input"
-                            value={config.tiktok || ''}
-                            onChange={e => setConfig({ ...config, tiktok: e.target.value })}
-                            placeholder="https://tiktok.com/@byafrika"
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Section 4 : Catégories d'articles */}
-                    <div className="config-section">
-                      <h3><i className="fa-solid fa-tags" /> Catégories d'articles</h3>
-                      <div id="config-categories-list" className="categories-list" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
-                        {(config.categories || []).map((cat, idx) => (
-                          <span key={idx} className="category-tag" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '6px 14px', background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 20, fontSize: '0.85rem' }}>
-                            {cat}
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveCategory(cat)}
-                              style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: 0, marginLeft: 4 }}
-                              title={`Supprimer ${cat}`}
-                            >
-                              <i className="fa-solid fa-xmark" />
-                            </button>
-                          </span>
-                        ))}
-                      </div>
-                      <div className="config-add-category" style={{ display: 'flex', gap: 10, maxWidth: 450 }}>
+                      <div style={{ position: 'relative' }}>
                         <input
-                          type="text"
-                          className="form-input"
-                          placeholder="Nouvelle catégorie (ex: Chemises)"
-                          value={newCategoryName}
-                          onChange={e => setNewCategoryName(e.target.value)}
-                          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); handleAddCategory(e); } }}
+                          type={showAdminPassword ? 'text' : 'password'}
+                          name="adminPassword"
+                          required
+                          placeholder="••••••••"
+                          style={{ width: '100%', padding: '12px 14px', paddingRight: 42, borderRadius: 8, border: '1px solid #d1d5db', fontSize: '0.95rem' }}
                         />
-                        <button type="button" className="btn btn-primary" onClick={handleAddCategory}>
-                          <i className="fa-solid fa-plus" /> Ajouter
+                        <button
+                          type="button"
+                          onClick={() => setShowAdminPassword(!showAdminPassword)}
+                          style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: '#9ca3af', cursor: 'pointer', fontSize: '1rem' }}
+                        >
+                          <i className={`fa-solid ${showAdminPassword ? 'fa-eye-slash' : 'fa-eye'}`} />
                         </button>
                       </div>
                     </div>
-
-                    {/* Section 5 : Frais de Livraison */}
-                    <div className="config-section">
-                      <h3><i className="fa-solid fa-truck-fast" /> Frais de Livraison</h3>
-                      <div className="form-group" style={{ maxWidth: 350 }}>
-                        <label className="form-label">Frais forfaitaire de livraison (FCFA)</label>
-                        <input
-                          type="number"
-                          className="form-input"
-                          value={config.deliveryFee || 0}
-                          onChange={e => setConfig({ ...config, deliveryFee: Number(e.target.value) })}
-                          placeholder="2000"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="form-actions" style={{ marginTop: 24, textAlign: 'center', padding: '16px', background: 'rgba(16, 185, 129, 0.05)', borderRadius: 8, border: '1px solid rgba(16, 185, 129, 0.2)' }}>
-                      <p style={{ fontSize: '0.88rem', color: '#10b981', margin: 0, fontWeight: 600 }}>
-                        <i className="fa-solid fa-circle-check" style={{ marginRight: 6 }} />
-                        Vos modifications sont automatiquement sauvegardées en temps réel.
-                      </p>
-                    </div>
+                    <button type="submit" disabled={authLoading} className="btn btn-primary btn-full" style={{ padding: '12px', fontSize: '1rem', marginTop: 4 }}>
+                      {authLoading ? <i className="fa-solid fa-spinner fa-spin" /> : <><i className="fa-solid fa-lock" style={{ marginRight: 8 }} /> Déverrouiller l'Espace Admin</>}
+                    </button>
                   </form>
                 </div>
-              )}
-            </main>
-          </div>
-        </div>
-      ) : (
-        /* ============================================================ */
-        /* VUE 3 : ÉCRAN DE VERROUILLAGE ADMINISTRATEUR (SÉCURITÉ)       */
-        /* ============================================================ */
-        <div id="admin-gate-screen" style={{ minHeight: '80vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '40px 20px', background: 'var(--bg-main)' }}>
-          <div style={{ maxWidth: 440, width: '100%', background: '#ffffff', borderRadius: 12, padding: 32, boxShadow: '0 10px 30px rgba(0,0,0,0.1)', border: '1px solid #e5e7eb', textAlign: 'center' }}>
-            <div style={{ width: 64, height: 64, borderRadius: '50%', background: '#111', color: '#dfba5c', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.8rem', marginBottom: 20 }}>
-              <i className="fa-solid fa-shield-halved" />
-            </div>
-            <h2 style={{ fontSize: '1.4rem', fontWeight: 800, marginBottom: 8, color: '#111' }}>Espace d'Administration Sécurisé</h2>
-            <p style={{ color: '#6b7280', fontSize: '0.9rem', marginBottom: 24 }}>
-              Cet espace est strictement réservé à la direction et aux gestionnaires de la boutique <strong>BY_AFRIKA</strong>.
-            </p>
-            <form onSubmit={handleAdminLoginForm} style={{ textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#374151', marginBottom: 6 }}>Identifiant Administrateur</label>
-                <input
-                  type="email"
-                  name="adminEmail"
-                  required
-                  placeholder="admin@byafrika.com"
-                  style={{ width: '100%', padding: '12px 14px', borderRadius: 8, border: '1px solid #d1d5db', fontSize: '0.95rem' }}
-                />
               </div>
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                  <label style={{ fontSize: '0.85rem', fontWeight: 600, color: '#374151', margin: 0 }}>Mot de passe</label>
-                  <button
-                    type="button"
-                    onClick={() => setShowAdminPassword(!showAdminPassword)}
-                    style={{ background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: 4 }}
-                  >
-                    <i className={`fa-solid ${showAdminPassword ? 'fa-eye-slash' : 'fa-eye'}`} /> {showAdminPassword ? 'Masquer' : 'Afficher'}
-                  </button>
-                </div>
-                <div style={{ position: 'relative' }}>
-                  <input
-                    type={showAdminPassword ? 'text' : 'password'}
-                    name="adminPassword"
-                    required
-                    placeholder="••••••••"
-                    style={{ width: '100%', padding: '12px 14px', paddingRight: 42, borderRadius: 8, border: '1px solid #d1d5db', fontSize: '0.95rem' }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowAdminPassword(!showAdminPassword)}
-                    style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: '#9ca3af', cursor: 'pointer', fontSize: '1rem' }}
-                  >
-                    <i className={`fa-solid ${showAdminPassword ? 'fa-eye-slash' : 'fa-eye'}`} />
-                  </button>
-                </div>
-              </div>
-              <button type="submit" disabled={authLoading} className="btn btn-primary btn-full" style={{ padding: '12px', fontSize: '1rem', marginTop: 4 }}>
-                {authLoading ? <i className="fa-solid fa-spinner fa-spin" /> : <><i className="fa-solid fa-lock" style={{ marginRight: 8 }} /> Déverrouiller l'Espace Admin</>}
-              </button>
-              <div style={{ textAlign: 'center', marginTop: 4 }}>
-                <button
-                  type="button"
-                  onClick={() => setShowAdminResetModal(true)}
-                  style={{ background: 'none', border: 'none', color: '#dfba5c', fontSize: '0.86rem', cursor: 'pointer', fontWeight: 600 }}
-                >
-                  <i className="fa-solid fa-key" style={{ marginRight: 5 }} /> Définir ou réinitialiser le mot de passe
-                </button>
-              </div>
-            </form>
-            <button
-              type="button"
-              onClick={() => setActivePage('accueil')}
-              style={{ marginTop: 20, background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer', fontSize: '0.9rem', textDecoration: 'underline' }}
-            >
-              ← Retour à la boutique
-            </button>
-          </div>
-        </div>
       )}
 
-      {/* ============================================================ */}
-      {/* MODALS UNIFIÉES                                              */}
-      {/* ============================================================ */}
+              {/* ============================================================ */}
+              {/* MODALS UNIFIÉES                                              */}
+              {/* ============================================================ */}
 
-      {/* 1. Modal Overlay Sombre */}
-      {(productModal || checkoutOpen || authModalOpen || otpModalOpen || adminLoginModalOpen || showAdminResetModal || forgotModalOpen || confirmedOrder || showProductFormModal || showAddUserModal) && (
-        <div
-          id="modal-overlay"
-          className="modal-overlay"
-          style={{ display: 'flex' }}
-          onClick={() => {
-            setProductModal(null);
-            setCheckoutOpen(false);
-            setAuthModalOpen(false);
-            setOtpModalOpen(false);
-            setAdminLoginModalOpen(false);
-            setShowAdminResetModal(false);
-            setForgotModalOpen(false);
-            setConfirmedOrder(null);
-            setShowProductFormModal(false);
-            setShowAddUserModal(false);
-          }}
-        />
-      )}
-
-      {/* 2. Modal Détail Produit */}
-      {productModal && (
-        <div id="modal-product" className="modal" style={{ display: 'block' }}>
-          <div className="modal-content modal-large">
-            <button type="button" className="modal-close" onClick={() => setProductModal(null)}>
-              <i className="fa-solid fa-xmark" />
-            </button>
-            <div className="product-modal-layout">
-              <div className="product-modal-img" style={{ position: 'relative' }}>
-                <img
-                  src={getSafeImage(productModal.image)}
-                  alt={productModal.name}
-                  style={{ cursor: 'zoom-in' }}
-                  title="Cliquer pour voir en plein écran"
+              {/* 1. Modal Overlay Sombre */}
+              {(productModal || checkoutOpen || authModalOpen || otpModalOpen || adminLoginModalOpen || showAdminResetModal || forgotModalOpen || confirmedOrder || showProductFormModal || showAddUserModal) && (
+                <div
+                  id="modal-overlay"
+                  className="modal-overlay"
+                  style={{ display: 'flex' }}
                   onClick={() => {
-                    setFullscreenProduct(productModal);
-                    setIsImageZoomed(false);
-                  }}
-                  onError={(e) => { e.target.src = '/tshirt-byafrika.jpg'; }}
-                />
-                <button
-                  type="button"
-                  className="btn-modal-fullscreen"
-                  onClick={() => {
-                    setFullscreenProduct(productModal);
-                    setIsImageZoomed(false);
-                  }}
-                >
-                  <i className="fa-solid fa-expand" /> Voir en plein écran
-                </button>
-              </div>
-              <div className="product-modal-info">
-                <h2>{productModal.name}</h2>
-                <p>{productModal.description}</p>
-                <span className="product-modal-price">{formatPrice(productModal.price)}</span>
-
-                <div className="product-modal-option">
-                  <label>Taille :</label>
-                  <div className="product-modal-sizes">
-                    {productModal.sizes?.map(sz => (
-                      <button
-                        key={sz}
-                        type="button"
-                        className={`size-btn ${selectedSize === sz ? 'active' : ''}`}
-                        onClick={() => setSelectedSize(sz)}
-                      >
-                        {sz}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="product-modal-option">
-                  <label>Couleur :</label>
-                  <div className="product-modal-colors">
-                    {productModal.colors?.map(cl => (
-                      <button
-                        key={cl}
-                        type="button"
-                        className={`color-btn ${selectedColor === cl ? 'active' : ''}`}
-                        onClick={() => setSelectedColor(cl)}
-                      >
-                        {cl}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="product-modal-qty">
-                  <label>Quantité :</label>
-                  <input
-                    type="number"
-                    className="form-input"
-                    value={selectedQty}
-                    min={1}
-                    onChange={e => setSelectedQty(Math.max(1, parseInt(e.target.value) || 1))}
-                  />
-                </div>
-
-                <button
-                  type="button"
-                  className="btn btn-primary btn-full"
-                  onClick={() => {
-                    addToCart(productModal, selectedSize, selectedColor, selectedQty);
                     setProductModal(null);
+                    setCheckoutOpen(false);
+                    setAuthModalOpen(false);
+                    setOtpModalOpen(false);
+                    setAdminLoginModalOpen(false);
+                    setShowAdminResetModal(false);
+                    setForgotModalOpen(false);
+                    setConfirmedOrder(null);
+                    setShowProductFormModal(false);
+                    setShowAddUserModal(false);
+                  }}
+                />
+              )}
+
+              {/* 2. Modal Détail Produit */}
+              {productModal && (
+                <div id="modal-product" className="modal" style={{ display: 'block' }}>
+                  <div className="modal-content modal-large">
+                    <button type="button" className="modal-close" onClick={() => setProductModal(null)}>
+                      <i className="fa-solid fa-xmark" />
+                    </button>
+                    <div className="product-modal-layout">
+                      <div className="product-modal-img" style={{ position: 'relative' }}>
+                        <img
+                          src={getSafeImage(productModal.image)}
+                          alt={productModal.name}
+                          style={{ cursor: 'zoom-in' }}
+                          title="Cliquer pour voir en plein écran"
+                          onClick={() => {
+                            setFullscreenProduct(productModal);
+                            setIsImageZoomed(false);
+                          }}
+                          onError={(e) => { e.target.src = '/tshirt-byafrika.jpg'; }}
+                        />
+                        <button
+                          type="button"
+                          className="btn-modal-fullscreen"
+                          onClick={() => {
+                            setFullscreenProduct(productModal);
+                            setIsImageZoomed(false);
+                          }}
+                        >
+                          <i className="fa-solid fa-expand" /> Voir en plein écran
+                        </button>
+                      </div>
+                      <div className="product-modal-info">
+                        <h2>{productModal.name}</h2>
+                        <p>{productModal.description}</p>
+                        <span className="product-modal-price">{formatPrice(productModal.price)}</span>
+
+                        <div className="product-modal-option">
+                          <label>Taille :</label>
+                          <div className="product-modal-sizes">
+                            {productModal.sizes?.map(sz => (
+                              <button
+                                key={sz}
+                                type="button"
+                                className={`size-btn ${selectedSize === sz ? 'active' : ''}`}
+                                onClick={() => setSelectedSize(sz)}
+                              >
+                                {sz}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="product-modal-option">
+                          <label>Couleur :</label>
+                          <div className="product-modal-colors">
+                            {productModal.colors?.map(cl => (
+                              <button
+                                key={cl}
+                                type="button"
+                                className={`color-btn ${selectedColor === cl ? 'active' : ''}`}
+                                onClick={() => setSelectedColor(cl)}
+                              >
+                                {cl}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="product-modal-qty">
+                          <label>Quantité :</label>
+                          <input
+                            type="number"
+                            className="form-input"
+                            value={selectedQty}
+                            min={1}
+                            onChange={e => setSelectedQty(Math.max(1, parseInt(e.target.value) || 1))}
+                          />
+                        </div>
+
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-full"
+                          onClick={() => {
+                            addToCart(productModal, selectedSize, selectedColor, selectedQty);
+                            setProductModal(null);
+                          }}
+                        >
+                          <i className="fa-solid fa-cart-plus" /> Ajouter au panier
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 2.1 Modal Plein Écran Haute Définition avec Zoom */}
+              {fullscreenProduct && (
+                <div
+                  className="product-fullscreen-backdrop"
+                  onClick={() => {
+                    setFullscreenProduct(null);
+                    setIsImageZoomed(false);
                   }}
                 >
-                  <i className="fa-solid fa-cart-plus" /> Ajouter au panier
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 2.1 Modal Plein Écran Haute Définition avec Zoom */}
-      {fullscreenProduct && (
-        <div
-          className="product-fullscreen-backdrop"
-          onClick={() => {
-            setFullscreenProduct(null);
-            setIsImageZoomed(false);
-          }}
-        >
-          {/* Barre supérieure */}
-          <div className="fullscreen-topbar" onClick={(e) => e.stopPropagation()}>
-            <div className="fullscreen-product-info">
-              <span className="fullscreen-badge">{fullscreenProduct.category || fullscreenProduct.genre || 'Vêtement'}</span>
-              <h3 className="fullscreen-title">{fullscreenProduct.name}</h3>
-              <span className="fullscreen-price">{formatPrice(fullscreenProduct.price)}</span>
-            </div>
-            <div className="fullscreen-actions">
-              <button
-                type="button"
-                className="fullscreen-action-btn"
-                onClick={() => setIsImageZoomed(!isImageZoomed)}
-                title={isImageZoomed ? 'Dézoomer' : 'Zoomer 2x'}
-              >
-                <i className={`fa-solid ${isImageZoomed ? 'fa-magnifying-glass-minus' : 'fa-magnifying-glass-plus'}`} />
-                <span>{isImageZoomed ? 'Zoom 1x' : 'Zoom 2x'}</span>
-              </button>
-              <button
-                type="button"
-                className="fullscreen-close-btn"
-                onClick={() => {
-                  setFullscreenProduct(null);
-                  setIsImageZoomed(false);
-                }}
-                title="Fermer (Échap)"
-                aria-label="Fermer le plein écran"
-              >
-                <i className="fa-solid fa-xmark" />
-              </button>
-            </div>
-          </div>
-
-          {/* Zone Image */}
-          <div
-            className={`fullscreen-image-container ${isImageZoomed ? 'zoomed' : ''}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              setIsImageZoomed(!isImageZoomed);
-            }}
-            title={isImageZoomed ? 'Cliquer pour dézoomer' : 'Cliquer pour agrandir les détails'}
-          >
-            <img
-              src={getSafeImage(fullscreenProduct.image)}
-              alt={fullscreenProduct.name}
-              className={`fullscreen-img ${isImageZoomed ? 'is-zoomed' : ''}`}
-              onError={(e) => { e.target.src = '/tshirt-byafrika.jpg'; }}
-            />
-            <div className="fullscreen-zoom-hint">
-              <i className="fa-solid fa-hand-pointer" style={{ marginRight: 6 }} />
-              {isImageZoomed ? 'Cliquez pour réduire (1x)' : 'Cliquez sur l\'image pour zoomer sur les détails (2x)'}
-            </div>
-          </div>
-
-          {/* Barre inférieure */}
-          <div className="fullscreen-bottombar" onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              className="btn btn-outline"
-              style={{ background: 'rgba(25, 25, 25, 0.8)', borderColor: 'rgba(255,255,255,0.2)' }}
-              onClick={() => {
-                const target = fullscreenProduct;
-                setFullscreenProduct(null);
-                setIsImageZoomed(false);
-                setProductModal(target);
-                setSelectedSize(target.sizes?.[0] || 'M');
-                setSelectedColor(target.colors?.[0] || 'Noir');
-                setSelectedQty(1);
-              }}
-            >
-              <i className="fa-solid fa-sliders" /> Choisir taille & couleur
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => {
-                addToCart(
-                  fullscreenProduct,
-                  fullscreenProduct.sizes?.[0] || 'M',
-                  fullscreenProduct.colors?.[0] || 'Noir',
-                  1
-                );
-                setFullscreenProduct(null);
-                setIsImageZoomed(false);
-                setCartOpen(true);
-              }}
-            >
-              <i className="fa-solid fa-cart-plus" /> Ajouter au panier • {formatPrice(fullscreenProduct.price)}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* 3. Tiroir Panier (Cart Sidebar) */}
-      <div id="cart-sidebar" className={`cart-sidebar ${cartOpen ? 'active' : 'hidden'}`} style={{ display: cartOpen ? 'flex' : 'none' }}>
-        <div className="cart-header">
-          <h2><i className="fa-solid fa-shopping-bag" /> Mon Panier</h2>
-          <button type="button" id="close-cart" onClick={() => setCartOpen(false)}>
-            <i className="fa-solid fa-xmark" />
-          </button>
-        </div>
-        <div className="cart-items" id="cart-items-list">
-          {cart.length === 0 ? (
-            <p className="empty-state">Votre panier est actuellement vide.</p>
-          ) : (
-            cart.map((item, idx) => (
-              <div key={`${item.id}_${item.size}_${item.color}`} className="cart-item" style={{ display: 'flex', gap: 12, alignItems: 'center', padding: '12px 0', borderBottom: '1px solid var(--border-color)' }}>
-                <img src={getSafeImage(item.image)} alt={item.name} style={{ width: 55, height: 55, borderRadius: 6, objectFit: 'cover' }} />
-                <div style={{ flex: 1 }}>
-                  <h4 style={{ margin: 0, fontSize: '0.92rem' }}>{item.name}</h4>
-                  <div style={{ fontSize: '0.8rem', color: '#777', margin: '3px 0' }}>{item.size} • {item.color}</div>
-                  <strong style={{ fontSize: '0.9rem', color: '#c49a26' }}>{formatPrice(item.price)}</strong>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <button type="button" className="btn btn-sm btn-outline" style={{ padding: '2px 8px' }} onClick={() => updateCartQty(idx, -1)}>-</button>
-                  <span style={{ fontWeight: 700, minWidth: 20, textAlign: 'center' }}>{item.qty}</span>
-                  <button type="button" className="btn btn-sm btn-outline" style={{ padding: '2px 8px' }} onClick={() => updateCartQty(idx, 1)}>+</button>
-                  <button type="button" style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', marginLeft: 6 }} onClick={() => removeCartItem(idx)}>
-                    <i className="fa-solid fa-trash-can" />
-                  </button>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-        <div className="cart-footer">
-          <div className="cart-total">
-            <span>Sous-total :</span>
-            <strong id="cart-total">{formatPrice(cartSubtotal)}</strong>
-          </div>
-          <button
-            type="button"
-            className="btn btn-primary btn-full"
-            disabled={cart.length === 0}
-            onClick={() => {
-              setCartOpen(false);
-              setCheckoutOpen(true);
-            }}
-          >
-            Finaliser la commande →
-          </button>
-        </div>
-      </div>
-
-      {/* 4. Modal Commande (Checkout) */}
-      {checkoutOpen && (
-        <div id="modal-checkout" className="modal" style={{ display: 'block' }}>
-          <div className="modal-content modal-large">
-            <button type="button" className="modal-close" onClick={() => setCheckoutOpen(false)}>
-              <i className="fa-solid fa-xmark" />
-            </button>
-            <h2>Finaliser la commande</h2>
-            <form className="form-stack" onSubmit={handleCheckoutSubmit}>
-              <div className="form-grid">
-                <div className="form-group">
-                  <label className="form-label">Nom complet <span style={{ color: '#ef4444' }}>*</span></label>
-                  <input type="text" name="name" className="form-input" defaultValue={user?.name || ''} placeholder="Votre nom complet" required />
-                </div>
-                <div className="form-group">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                    <label className="form-label" style={{ margin: 0 }}>
-                      Téléphone Sénégal (Obligatoire) <span style={{ color: '#ef4444' }}>*</span>
-                    </label>
-                    {checkoutPhoneOperator && (
-                      <span
-                        style={{
-                          fontSize: '0.74rem',
-                          fontWeight: 700,
-                          padding: '2px 8px',
-                          borderRadius: 12,
-                          color: '#fff',
-                          background: checkoutPhoneOperator.color
-                        }}
+                  {/* Barre supérieure */}
+                  <div className="fullscreen-topbar" onClick={(e) => e.stopPropagation()}>
+                    <div className="fullscreen-product-info">
+                      <span className="fullscreen-badge">{fullscreenProduct.category || fullscreenProduct.genre || 'Vêtement'}</span>
+                      <h3 className="fullscreen-title">{fullscreenProduct.name}</h3>
+                      <span className="fullscreen-price">{formatPrice(fullscreenProduct.price)}</span>
+                    </div>
+                    <div className="fullscreen-actions">
+                      <button
+                        type="button"
+                        className="fullscreen-action-btn"
+                        onClick={() => setIsImageZoomed(!isImageZoomed)}
+                        title={isImageZoomed ? 'Dézoomer' : 'Zoomer 2x'}
                       >
-                        {checkoutPhoneOperator.name}
-                      </span>
-                    )}
+                        <i className={`fa-solid ${isImageZoomed ? 'fa-magnifying-glass-minus' : 'fa-magnifying-glass-plus'}`} />
+                        <span>{isImageZoomed ? 'Zoom 1x' : 'Zoom 2x'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="fullscreen-close-btn"
+                        onClick={() => {
+                          setFullscreenProduct(null);
+                          setIsImageZoomed(false);
+                        }}
+                        title="Fermer (Échap)"
+                        aria-label="Fermer le plein écran"
+                      >
+                        <i className="fa-solid fa-xmark" />
+                      </button>
+                    </div>
                   </div>
-                  <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                    <span
-                      style={{
-                        position: 'absolute',
-                        left: 12,
-                        fontSize: '0.88rem',
-                        fontWeight: 700,
-                        color: 'var(--text-secondary)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 6,
-                        pointerEvents: 'none'
+
+                  {/* Zone Image */}
+                  <div
+                    className={`fullscreen-image-container ${isImageZoomed ? 'zoomed' : ''}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setIsImageZoomed(!isImageZoomed);
+                    }}
+                    title={isImageZoomed ? 'Cliquer pour dézoomer' : 'Cliquer pour agrandir les détails'}
+                  >
+                    <img
+                      src={getSafeImage(fullscreenProduct.image)}
+                      alt={fullscreenProduct.name}
+                      className={`fullscreen-img ${isImageZoomed ? 'is-zoomed' : ''}`}
+                      onError={(e) => { e.target.src = '/tshirt-byafrika.jpg'; }}
+                    />
+                    <div className="fullscreen-zoom-hint">
+                      <i className="fa-solid fa-hand-pointer" style={{ marginRight: 6 }} />
+                      {isImageZoomed ? 'Cliquez pour réduire (1x)' : 'Cliquez sur l\'image pour zoomer sur les détails (2x)'}
+                    </div>
+                  </div>
+
+                  {/* Barre inférieure */}
+                  <div className="fullscreen-bottombar" onClick={(e) => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      style={{ background: 'rgba(25, 25, 25, 0.8)', borderColor: 'rgba(255,255,255,0.2)' }}
+                      onClick={() => {
+                        const target = fullscreenProduct;
+                        setFullscreenProduct(null);
+                        setIsImageZoomed(false);
+                        setProductModal(target);
+                        setSelectedSize(target.sizes?.[0] || 'M');
+                        setSelectedColor(target.colors?.[0] || 'Noir');
+                        setSelectedQty(1);
                       }}
                     >
-                      <span>🇸🇳</span>
-                      <span>+221</span>
-                    </span>
-                    <input
-                      type="tel"
-                      name="phone"
-                      className="form-input"
-                      value={checkoutPhone}
-                      onChange={(e) => handlePhoneInputChange(e.target.value)}
-                      placeholder="77 123 45 67"
-                      style={{
-                        paddingLeft: 76,
-                        borderColor: checkoutPhoneError ? '#ef4444' : checkoutPhoneOperator ? checkoutPhoneOperator.color : undefined
+                      <i className="fa-solid fa-sliders" /> Choisir taille & couleur
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => {
+                        addToCart(
+                          fullscreenProduct,
+                          fullscreenProduct.sizes?.[0] || 'M',
+                          fullscreenProduct.colors?.[0] || 'Noir',
+                          1
+                        );
+                        setFullscreenProduct(null);
+                        setIsImageZoomed(false);
+                        setCartOpen(true);
                       }}
-                      required
-                    />
-                  </div>
-                  {checkoutPhoneError ? (
-                    <p style={{ color: '#ef4444', fontSize: '0.78rem', margin: '6px 0 0', display: 'flex', alignItems: 'center', gap: 4 }}>
-                      <i className="fa-solid fa-triangle-exclamation" /> {checkoutPhoneError}
-                    </p>
-                  ) : (
-                    <p style={{ color: 'var(--text-secondary)', fontSize: '0.74rem', margin: '4px 0 0' }}>
-                      Numéros mobiles valides : 77, 78 (Orange) • 76 (Free) • 70 (Expresso) • 75 (Promobile).
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {/* Choix livraison vs retrait boutique */}
-              <div className="checkout-delivery-selector-wrap" style={{ margin: '16px 0' }}>
-                <label className="form-label" style={{ fontWeight: 700, marginBottom: 8, display: 'block' }}>
-                  <i className="fa-solid fa-boxes-packing" style={{ color: 'var(--gold-accent)' }} /> Mode de réception souhaité :
-                </label>
-                <div className="delivery-options-grid">
-                  <label className={`delivery-option-card ${checkoutDelivery === 'delivery' ? 'active' : ''}`}>
-                    <input
-                      type="radio"
-                      name="deliveryType"
-                      checked={checkoutDelivery === 'delivery'}
-                      onChange={() => setCheckoutDelivery('delivery')}
-                    />
-                    <div className="delivery-card-inner">
-                      <div className="delivery-card-main">
-                        <span className="delivery-type-icon"><i className="fa-solid fa-truck-fast" /></span>
-                        <div>
-                          <span className="delivery-title">Livraison à domicile</span>
-                          <span className="delivery-sub">Partout à Dakar et régions</span>
-                        </div>
-                      </div>
-                      <span className="delivery-price-badge">{formatPrice(config.deliveryFee || 2000)}</span>
-                    </div>
-                  </label>
-
-                  <label className={`delivery-option-card ${checkoutDelivery === 'pickup' ? 'active' : ''}`}>
-                    <input
-                      type="radio"
-                      name="deliveryType"
-                      checked={checkoutDelivery === 'pickup'}
-                      onChange={() => setCheckoutDelivery('pickup')}
-                    />
-                    <div className="delivery-card-inner">
-                      <div className="delivery-card-main">
-                        <span className="delivery-type-icon"><i className="fa-solid fa-shop" /></span>
-                        <div>
-                          <span className="delivery-title">Retrait en boutique</span>
-                          <span className="delivery-sub">Boutique BY_AFRIKA (Dakar)</span>
-                        </div>
-                      </div>
-                      <span className="delivery-price-badge free-badge">0 FCFA • Gratuit</span>
-                    </div>
-                  </label>
-                </div>
-              </div>
-
-              {checkoutDelivery === 'delivery' ? (
-                <div className="form-group full-width">
-                  <label className="form-label">Adresse de livraison <span style={{ color: '#ef4444' }}>*</span></label>
-                  <input type="text" name="address" className="form-input" placeholder="Quartier, rue, repère ou ville au Sénégal" required />
-                </div>
-              ) : (
-                <div className="checkout-pickup-info-box" style={{ display: 'flex', gap: 12, background: '#f8f8f6', padding: 14, borderRadius: 8, margin: '12px 0' }}>
-                  <i className="fa-solid fa-location-dot" style={{ color: '#c49a26', fontSize: '1.3rem', marginTop: 2 }} />
-                  <div>
-                    <strong>Retrait au Showroom BY_AFRIKA</strong>
-                    <p style={{ margin: '2px 0 0', fontSize: '0.83rem', color: 'var(--text-secondary)' }}>
-                      Votre commande sera prête sous 24h à la boutique. Aucun frais de livraison.
-                    </p>
+                    >
+                      <i className="fa-solid fa-cart-plus" /> Ajouter au panier • {formatPrice(fullscreenProduct.price)}
+                    </button>
                   </div>
                 </div>
               )}
 
-              <div className="form-group full-width">
-                <label className="form-label">Notes pour la livraison (optionnel)</label>
-                <textarea name="notes" className="form-input" rows={2} placeholder="Ex: Appeler avant d'arriver..." />
-              </div>
-
-              <div className="checkout-summary" style={{ background: '#f9f9f9', padding: 16, borderRadius: 8, margin: '16px 0' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                  <span>Sous-total articles :</span>
-                  <span>{formatPrice(cartSubtotal)}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                  <span>Frais de livraison :</span>
-                  <span>{deliveryFee === 0 ? 'Gratuit (0 FCFA)' : formatPrice(deliveryFee)}</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: '1.1rem', borderTop: '1px solid #ddd', paddingTop: 8, marginTop: 8 }}>
-                  <span>Total à payer à réception :</span>
-                  <span style={{ color: '#c49a26' }}>{formatPrice(cartGrandTotal)}</span>
-                </div>
-              </div>
-
-              <p className="payment-method">
-                <i className="fa-solid fa-money-bill-wave" /> Paiement à la réception (Arriver Payer en espèces ou Wave)
-              </p>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 18 }}>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={(e) => handleCheckoutSubmit(e, true)}
-                  style={{
-                    backgroundColor: '#25D366',
-                    borderColor: '#25D366',
-                    color: '#ffffff',
-                    fontWeight: 700,
-                    padding: '14px',
-                    fontSize: '1rem',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 10,
-                    borderRadius: 8,
-                    boxShadow: '0 4px 14px rgba(37, 211, 102, 0.3)'
-                  }}
-                >
-                  <i className="fa-brands fa-whatsapp" style={{ fontSize: '1.35rem' }} />
-                  Valider ma commande sur WhatsApp
-                </button>
-
-                <button
-                  type="submit"
-                  className="btn btn-outline"
-                  style={{
-                    padding: '12px',
-                    fontSize: '0.95rem',
-                    fontWeight: 600,
-                    borderColor: 'var(--border-color)'
-                  }}
-                >
-                  <i className="fa-solid fa-check" style={{ marginRight: 6 }} />
-                  Confirmer sur le site (Arriver Payer)
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* 5. Modal Reçu / Confirmation */}
-      {confirmedOrder && (
-        <div id="modal-confirmation" className="modal" style={{ display: 'block' }}>
-          <div className="modal-content">
-            <div className="confirmation-icon" style={{ textAlign: 'center', color: '#10b981', fontSize: '3rem', marginBottom: 12 }}>
-              <i className="fa-solid fa-circle-check" />
-            </div>
-            <h2 style={{ textAlign: 'center' }}>Commande Enregistrée !</h2>
-            <p style={{ textAlign: 'center', color: 'var(--text-secondary)' }}>
-              Merci pour votre confiance. Notre équipe va préparer votre colis immédiatement.
-            </p>
-            <div style={{ background: '#f8f8f8', padding: 16, borderRadius: 8, margin: '16px 0' }}>
-              <p><strong>N° de Commande :</strong> {confirmedOrder.id}</p>
-              <p><strong>Client :</strong> {confirmedOrder.customer?.name} ({confirmedOrder.customer?.phone})</p>
-              <p><strong>Mode :</strong> {confirmedOrder.deliveryType}</p>
-              <p><strong>Total à payer :</strong> <strong style={{ color: '#c49a26' }}>{formatPrice(confirmedOrder.total)}</strong></p>
-            </div>
-
-            {/* Validation & Envoi WhatsApp */}
-            <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, padding: 16, margin: '16px 0', textAlign: 'center' }}>
-              <p style={{ margin: '0 0 10px 0', color: '#166534', fontSize: '0.92rem', fontWeight: 600 }}>
-                <i className="fa-brands fa-whatsapp" style={{ color: '#25D366', fontSize: '1.2rem', verticalAlign: 'middle', marginRight: 6 }} />
-                Validation instantanée via WhatsApp :
-              </p>
-              <a
-                href={getWhatsAppOrderUrl(confirmedOrder)}
-                target="_blank"
-                rel="noreferrer"
-                className="btn btn-primary"
-                style={{
-                  background: '#25D366',
-                  borderColor: '#25D366',
-                  color: '#fff',
-                  width: '100%',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 8,
-                  fontWeight: 700,
-                  padding: '12px',
-                  borderRadius: 8
-                }}
-              >
-                <i className="fa-brands fa-whatsapp" style={{ fontSize: '1.25rem' }} />
-                Envoyer & Valider ma commande sur WhatsApp
-              </a>
-            </div>
-
-            <div style={{ display: 'flex', gap: 12 }}>
-              <button
-                type="button"
-                className="btn btn-outline"
-                style={{ flex: 1 }}
-                onClick={() => window.print()}
-              >
-                <i className="fa-solid fa-print" /> Imprimer le reçu
-              </button>
-              <button
-                type="button"
-                className="btn btn-primary"
-                style={{ flex: 1 }}
-                onClick={() => setConfirmedOrder(null)}
-              >
-                Continuer mes achats
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 6. Modal Authentification */}
-      {authModalOpen && (
-        <div id="modal-login" className="modal auth-modal-container" style={{ display: 'block' }}>
-          <div className="auth-modal-card">
-            <button type="button" className="auth-modal-close-btn modal-close" onClick={() => { setAuthModalOpen(false); setAuthNotice(null); }}>
-              <i className="fa-solid fa-xmark" />
-            </button>
-            <div className="auth-modal-tabs">
-              <button
-                type="button"
-                className={`auth-modal-tab-btn ${authTab === 'login' ? 'active' : ''}`}
-                onClick={() => { setAuthTab('login'); setAuthNotice(null); }}
-              >
-                Se connecter
-              </button>
-              <button
-                type="button"
-                className={`auth-modal-tab-btn ${authTab === 'register' ? 'active' : ''}`}
-                onClick={() => { setAuthTab('register'); setAuthNotice(null); }}
-              >
-                Créer un compte
-              </button>
-            </div>
-
-            {authNotice && (
-              <div style={{
-                backgroundColor: authNotice.type === 'success' ? '#f0fdf4' : (authNotice.type === 'warning' ? '#fffbeb' : '#fef2f2'),
-                border: `1px solid ${authNotice.type === 'success' ? '#86efac' : (authNotice.type === 'warning' ? '#fde68a' : '#fecaca')}`,
-                color: authNotice.type === 'success' ? '#166534' : (authNotice.type === 'warning' ? '#92400e' : '#991b1b'),
-                padding: '14px 16px',
-                borderRadius: '12px',
-                marginBottom: '18px',
-                fontSize: '0.88rem',
-                lineHeight: '1.45'
-              }}>
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
-                  <i className={`fa-solid ${authNotice.type === 'success' ? 'fa-circle-check' : (authNotice.type === 'warning' ? 'fa-envelope-open-text' : 'fa-circle-exclamation')}`} style={{ marginTop: 2, fontSize: '1.15rem' }} />
-                  <div style={{ flex: 1 }}>{authNotice.text}</div>
-                  <button type="button" onClick={() => setAuthNotice(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', opacity: 0.6, padding: 0 }}>
+              {/* 3. Tiroir Panier (Cart Sidebar) */}
+              <div id="cart-sidebar" className={`cart-sidebar ${cartOpen ? 'active' : 'hidden'}`} style={{ display: cartOpen ? 'flex' : 'none' }}>
+                <div className="cart-header">
+                  <h2><i className="fa-solid fa-shopping-bag" /> Mon Panier</h2>
+                  <button type="button" id="close-cart" onClick={() => setCartOpen(false)}>
                     <i className="fa-solid fa-xmark" />
                   </button>
                 </div>
-                {authNotice.email && (authNotice.type === 'warning' || authNotice.type === 'success') && (
-                  <div style={{ marginTop: 10, textAlign: 'right' }}>
-                    <button
-                      type="button"
-                      disabled={authLoading}
-                      onClick={() => handleResendValidationEmail(authNotice.email)}
-                      style={{
-                        background: 'transparent',
-                        border: '1px solid currentColor',
-                        borderRadius: 6,
-                        padding: '4px 10px',
-                        fontSize: '0.78rem',
-                        fontWeight: 600,
-                        color: 'inherit',
-                        cursor: 'pointer'
-                      }}
-                    >
-                      <i className="fa-solid fa-paper-plane" style={{ marginRight: 5 }} />
-                      Renvoyer l'e-mail de validation
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {authTab === 'login' ? (
-              <form className="auth-form-stack" onSubmit={handleAuthSubmit}>
-                <div className="auth-field">
-                  <label className="auth-label">Adresse e-mail</label>
-                  <input
-                    type="email"
-                    name="email"
-                    className="auth-input"
-                    placeholder="exemple@email.com"
-                    defaultValue={forgotEmail}
-                    onChange={(e) => setForgotEmail(e.target.value)}
-                    required
-                  />
+                <div className="cart-items" id="cart-items-list">
+                  {cart.length === 0 ? (
+                    <p className="empty-state">Votre panier est actuellement vide.</p>
+                  ) : (
+                    cart.map((item, idx) => (
+                      <div key={`${item.id}_${item.size}_${item.color}`} className="cart-item" style={{ display: 'flex', gap: 12, alignItems: 'center', padding: '12px 0', borderBottom: '1px solid var(--border-color)' }}>
+                        <img src={getSafeImage(item.image)} alt={item.name} style={{ width: 55, height: 55, borderRadius: 6, objectFit: 'cover' }} />
+                        <div style={{ flex: 1 }}>
+                          <h4 style={{ margin: 0, fontSize: '0.92rem' }}>{item.name}</h4>
+                          <div style={{ fontSize: '0.8rem', color: '#777', margin: '3px 0' }}>{item.size} • {item.color}</div>
+                          <strong style={{ fontSize: '0.9rem', color: '#c49a26' }}>{formatPrice(item.price)}</strong>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <button type="button" className="btn btn-sm btn-outline" style={{ padding: '2px 8px' }} onClick={() => updateCartQty(idx, -1)}>-</button>
+                          <span style={{ fontWeight: 700, minWidth: 20, textAlign: 'center' }}>{item.qty}</span>
+                          <button type="button" className="btn btn-sm btn-outline" style={{ padding: '2px 8px' }} onClick={() => updateCartQty(idx, 1)}>+</button>
+                          <button type="button" style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', marginLeft: 6 }} onClick={() => removeCartItem(idx)}>
+                            <i className="fa-solid fa-trash-can" />
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
                 </div>
-                <div className="auth-field">
-                  <label className="auth-label">Mot de passe</label>
-                  <div className="auth-password-wrapper">
-                    <input
-                      type={showLoginPassword ? 'text' : 'password'}
-                      name="password"
-                      className="auth-input"
-                      placeholder="••••••••"
-                      required
-                    />
-                    <button
-                      type="button"
-                      className="btn-toggle-password"
-                      onClick={() => setShowLoginPassword(prev => !prev)}
-                      aria-label="Afficher ou masquer le mot de passe"
-                    >
-                      <i className={showLoginPassword ? 'fa-regular fa-eye-slash' : 'fa-regular fa-eye'} />
-                    </button>
+                <div className="cart-footer">
+                  <div className="cart-total">
+                    <span>Sous-total :</span>
+                    <strong id="cart-total">{formatPrice(cartSubtotal)}</strong>
                   </div>
-                </div>
-
-                <div className="auth-forgot-row">
-                  <a
-                    href="#"
-                    className="auth-forgot-link"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      setAuthModalOpen(false);
-                      setForgotModalOpen(true);
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-full"
+                    disabled={cart.length === 0}
+                    onClick={() => {
+                      setCartOpen(false);
+                      setCheckoutOpen(true);
                     }}
                   >
-                    Mot de passe oublié ?
-                  </a>
+                    Finaliser la commande →
+                  </button>
                 </div>
+              </div>
 
-                <button type="submit" className="btn-auth-submit" disabled={authLoading}>
-                  {authLoading ? 'Connexion en cours...' : 'Se connecter'}
-                </button>
-
-                <div className="auth-divider">
-                  <span>OU CONTINUER AVEC</span>
-                </div>
-
-                <button type="button" className="btn-google-auth" onClick={handleGoogleAuthClick} disabled={authLoading}>
-                  <svg className="google-icon" viewBox="0 0 24 24" width="18" height="18">
-                    <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                    <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-                    <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-                  </svg>
-                  <span>Continuer avec Google</span>
-                </button>
-              </form>
-            ) : (
-              <form className="auth-form-stack" onSubmit={handleAuthSubmit}>
-                <div className="auth-field">
-                  <label className="auth-label">Nom complet</label>
-                  <input type="text" name="name" className="auth-input" placeholder="Votre prénom et nom" required />
-                </div>
-                <div className="auth-field">
-                  <label className="auth-label">Adresse e-mail</label>
-                  <input type="email" name="email" className="auth-input" placeholder="exemple@email.com" required />
-                </div>
-                <div className="auth-field">
-                  <label className="auth-label">Mot de passe (min. 6 caractères)</label>
-                  <div className="auth-password-wrapper">
-                    <input
-                      type={showRegisterPassword ? 'text' : 'password'}
-                      name="password"
-                      className="auth-input"
-                      placeholder="Choisir un mot de passe"
-                      required
-                    />
-                    <button
-                      type="button"
-                      className="btn-toggle-password"
-                      onClick={() => setShowRegisterPassword(prev => !prev)}
-                      aria-label="Afficher ou masquer le mot de passe"
-                    >
-                      <i className={showRegisterPassword ? 'fa-regular fa-eye-slash' : 'fa-regular fa-eye'} />
+              {/* 4. Modal Commande (Checkout) */}
+              {checkoutOpen && (
+                <div id="modal-checkout" className="modal" style={{ display: 'block' }}>
+                  <div className="modal-content modal-large">
+                    <button type="button" className="modal-close" onClick={() => setCheckoutOpen(false)}>
+                      <i className="fa-solid fa-xmark" />
                     </button>
+                    <h2>Finaliser la commande</h2>
+                    <form className="form-stack" onSubmit={handleCheckoutSubmit}>
+                      <div className="form-grid">
+                        <div className="form-group">
+                          <label className="form-label">Nom complet <span style={{ color: '#ef4444' }}>*</span></label>
+                          <input type="text" name="name" className="form-input" defaultValue={user?.name || ''} placeholder="Votre nom complet" required />
+                        </div>
+                        <div className="form-group">
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                            <label className="form-label" style={{ margin: 0 }}>
+                              Téléphone Sénégal (Obligatoire) <span style={{ color: '#ef4444' }}>*</span>
+                            </label>
+                            {checkoutPhoneOperator && (
+                              <span
+                                style={{
+                                  fontSize: '0.74rem',
+                                  fontWeight: 700,
+                                  padding: '2px 8px',
+                                  borderRadius: 12,
+                                  color: '#fff',
+                                  background: checkoutPhoneOperator.color
+                                }}
+                              >
+                                {checkoutPhoneOperator.name}
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                            <span
+                              style={{
+                                position: 'absolute',
+                                left: 12,
+                                fontSize: '0.88rem',
+                                fontWeight: 700,
+                                color: 'var(--text-secondary)',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 6,
+                                pointerEvents: 'none'
+                              }}
+                            >
+                              <span>🇸🇳</span>
+                              <span>+221</span>
+                            </span>
+                            <input
+                              type="tel"
+                              name="phone"
+                              className="form-input"
+                              value={checkoutPhone}
+                              onChange={(e) => handlePhoneInputChange(e.target.value)}
+                              placeholder="77 123 45 67"
+                              style={{
+                                paddingLeft: 76,
+                                borderColor: checkoutPhoneError ? '#ef4444' : checkoutPhoneOperator ? checkoutPhoneOperator.color : undefined
+                              }}
+                              required
+                            />
+                          </div>
+                          {checkoutPhoneError ? (
+                            <p style={{ color: '#ef4444', fontSize: '0.78rem', margin: '6px 0 0', display: 'flex', alignItems: 'center', gap: 4 }}>
+                              <i className="fa-solid fa-triangle-exclamation" /> {checkoutPhoneError}
+                            </p>
+                          ) : (
+                            <p style={{ color: 'var(--text-secondary)', fontSize: '0.74rem', margin: '4px 0 0' }}>
+                              Numéros mobiles valides : 77, 78 (Orange) • 76 (Free) • 70 (Expresso) • 75 (Promobile).
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Choix livraison vs retrait boutique */}
+                      <div className="checkout-delivery-selector-wrap" style={{ margin: '16px 0' }}>
+                        <label className="form-label" style={{ fontWeight: 700, marginBottom: 8, display: 'block' }}>
+                          <i className="fa-solid fa-boxes-packing" style={{ color: 'var(--gold-accent)' }} /> Mode de réception souhaité :
+                        </label>
+                        <div className="delivery-options-grid">
+                          <label className={`delivery-option-card ${checkoutDelivery === 'delivery' ? 'active' : ''}`}>
+                            <input
+                              type="radio"
+                              name="deliveryType"
+                              checked={checkoutDelivery === 'delivery'}
+                              onChange={() => setCheckoutDelivery('delivery')}
+                            />
+                            <div className="delivery-card-inner">
+                              <div className="delivery-card-main">
+                                <span className="delivery-type-icon"><i className="fa-solid fa-truck-fast" /></span>
+                                <div>
+                                  <span className="delivery-title">Livraison à domicile</span>
+                                  <span className="delivery-sub">Partout à Dakar et régions</span>
+                                </div>
+                              </div>
+                              <span className="delivery-price-badge">{formatPrice(config.deliveryFee || 2000)}</span>
+                            </div>
+                          </label>
+
+                          <label className={`delivery-option-card ${checkoutDelivery === 'pickup' ? 'active' : ''}`}>
+                            <input
+                              type="radio"
+                              name="deliveryType"
+                              checked={checkoutDelivery === 'pickup'}
+                              onChange={() => setCheckoutDelivery('pickup')}
+                            />
+                            <div className="delivery-card-inner">
+                              <div className="delivery-card-main">
+                                <span className="delivery-type-icon"><i className="fa-solid fa-shop" /></span>
+                                <div>
+                                  <span className="delivery-title">Retrait en boutique</span>
+                                  <span className="delivery-sub">Boutique BY_AFRIKA (Dakar)</span>
+                                </div>
+                              </div>
+                              <span className="delivery-price-badge free-badge">0 FCFA • Gratuit</span>
+                            </div>
+                          </label>
+                        </div>
+                      </div>
+
+                      {checkoutDelivery === 'delivery' ? (
+                        <div className="form-group full-width">
+                          <label className="form-label">Adresse de livraison <span style={{ color: '#ef4444' }}>*</span></label>
+                          <input type="text" name="address" className="form-input" placeholder="Quartier, rue, repère ou ville au Sénégal" required />
+                        </div>
+                      ) : (
+                        <div className="checkout-pickup-info-box" style={{ display: 'flex', gap: 12, background: '#f8f8f6', padding: 14, borderRadius: 8, margin: '12px 0' }}>
+                          <i className="fa-solid fa-location-dot" style={{ color: '#c49a26', fontSize: '1.3rem', marginTop: 2 }} />
+                          <div>
+                            <strong>Retrait au Showroom BY_AFRIKA</strong>
+                            <p style={{ margin: '2px 0 0', fontSize: '0.83rem', color: 'var(--text-secondary)' }}>
+                              Votre commande sera prête sous 24h à la boutique. Aucun frais de livraison.
+                            </p>
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="form-group full-width">
+                        <label className="form-label">Notes pour la livraison (optionnel)</label>
+                        <textarea name="notes" className="form-input" rows={2} placeholder="Ex: Appeler avant d'arriver..." />
+                      </div>
+
+                      <div className="checkout-summary" style={{ background: '#f9f9f9', padding: 16, borderRadius: 8, margin: '16px 0' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                          <span>Sous-total articles :</span>
+                          <span>{formatPrice(cartSubtotal)}</span>
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                          <span>Frais de livraison :</span>
+                          <span>{deliveryFee === 0 ? 'Gratuit (0 FCFA)' : formatPrice(deliveryFee)}</span>
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, fontSize: '1.1rem', borderTop: '1px solid #ddd', paddingTop: 8, marginTop: 8 }}>
+                          <span>Total à payer à réception :</span>
+                          <span style={{ color: '#c49a26' }}>{formatPrice(cartGrandTotal)}</span>
+                        </div>
+                      </div>
+
+                      <p className="payment-method">
+                        <i className="fa-solid fa-money-bill-wave" /> Paiement à la réception (Arriver Payer en espèces ou Wave)
+                      </p>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 18 }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={(e) => handleCheckoutSubmit(e, true)}
+                          style={{
+                            backgroundColor: '#25D366',
+                            borderColor: '#25D366',
+                            color: '#ffffff',
+                            fontWeight: 700,
+                            padding: '14px',
+                            fontSize: '1rem',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 10,
+                            borderRadius: 8,
+                            boxShadow: '0 4px 14px rgba(37, 211, 102, 0.3)'
+                          }}
+                        >
+                          <i className="fa-brands fa-whatsapp" style={{ fontSize: '1.35rem' }} />
+                          Valider ma commande sur WhatsApp
+                        </button>
+
+                        <button
+                          type="submit"
+                          className="btn btn-outline"
+                          style={{
+                            padding: '12px',
+                            fontSize: '0.95rem',
+                            fontWeight: 600,
+                            borderColor: 'var(--border-color)'
+                          }}
+                        >
+                          <i className="fa-solid fa-check" style={{ marginRight: 6 }} />
+                          Confirmer sur le site (Arriver Payer)
+                        </button>
+                      </div>
+                    </form>
                   </div>
                 </div>
-                <div className="auth-field">
-                  <label className="auth-label">Confirmer le mot de passe</label>
-                  <div className="auth-password-wrapper">
-                    <input
-                      type={showConfirmPassword ? 'text' : 'password'}
-                      name="confirmPassword"
-                      className="auth-input"
-                      placeholder="Répétez le mot de passe"
-                      required
-                    />
-                    <button
-                      type="button"
-                      className="btn-toggle-password"
-                      onClick={() => setShowConfirmPassword(prev => !prev)}
-                      aria-label="Afficher ou masquer la confirmation du mot de passe"
-                    >
-                      <i className={showConfirmPassword ? 'fa-regular fa-eye-slash' : 'fa-regular fa-eye'} />
-                    </button>
-                  </div>
-                </div>
-                <button type="submit" className="btn-auth-submit" disabled={authLoading}>
-                  {authLoading ? 'Validation en cours...' : 'Créer mon compte'}
-                </button>
-
-                <div className="auth-divider">
-                  <span>OU CONTINUER AVEC</span>
-                </div>
-
-                <button type="button" className="btn-google-auth" onClick={handleGoogleAuthClick} disabled={authLoading}>
-                  <svg className="google-icon" viewBox="0 0 24 24" width="18" height="18">
-                    <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                    <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-                    <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-                  </svg>
-                  <span>S'inscrire avec Google</span>
-                </button>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* 6b. Modal OTP / Code de Validation Email (compatible 4 à 10 chiffres / Brevo) */}
-      {otpModalOpen && (
-        <div
-          id="modal-otp-verification"
-          className="modal auth-modal-container"
-          style={{
-            display: 'block',
-            position: 'fixed',
-            top: '50%',
-            left: '50%',
-            transform: 'translate(-50%, -50%)',
-            zIndex: 2500,
-            width: '92%',
-            maxWidth: 440
-          }}
-        >
-          <div className="auth-modal-card otp-modal-card" style={{ maxWidth: 440 }}>
-            <button type="button" className="auth-modal-close-btn modal-close" onClick={() => { setOtpModalOpen(false); setOtpCode(''); setOtpError(''); }}>
-              <i className="fa-solid fa-xmark" />
-            </button>
-
-            <div style={{ textAlign: 'center', marginBottom: 24 }}>
-              <div style={{
-                width: 64, height: 64, borderRadius: '50%',
-                background: 'linear-gradient(135deg, rgba(223,186,92,0.15), rgba(196,154,38,0.2))',
-                color: '#c49a26', display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                fontSize: '1.7rem', marginBottom: 14
-              }}>
-                <i className="fa-solid fa-envelope" />
-              </div>
-              <h3 style={{ fontSize: '1.3rem', fontWeight: 800, margin: '0 0 8px 0', color: '#1e293b' }}>
-                Vérification de votre e-mail
-              </h3>
-              <p style={{ fontSize: '0.88rem', color: '#64748b', margin: 0, lineHeight: 1.5 }}>
-                Un code de validation a été envoyé à<br />
-                <strong style={{ color: '#1e293b', fontWeight: 700 }}>{otpEmail}</strong>
-              </p>
-              <p style={{ fontSize: '0.76rem', color: '#94a3b8', margin: '8px 0 0' }}>
-                <i className="fa-solid fa-circle-info" style={{ marginRight: 4 }} />
-                Saisissez votre code ci-dessous ou cliquez directement sur le lien dans l'e-mail.
-              </p>
-            </div>
-
-            <div style={{ margin: '0 0 16px' }}>
-              <input
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                className="otp-code-input"
-                placeholder="Entrez le code"
-                value={otpCode}
-                onChange={(e) => {
-                  const val = e.target.value.replace(/[^0-9]/g, '');
-                  setOtpCode(val);
-                  setOtpError('');
-                }}
-                maxLength={10}
-                autoFocus
-                style={{
-                  width: '100%', padding: '16px 20px', fontSize: '1.6rem', fontWeight: 800,
-                  textAlign: 'center', letterSpacing: '0.3em', borderRadius: 12,
-                  border: otpError ? '2px solid #ef4444' : '2px solid #e2e8f0',
-                  outline: 'none', transition: 'border-color 0.2s',
-                  background: '#f8fafc', color: '#1e293b', fontFamily: 'monospace'
-                }}
-                onFocus={(e) => { if (!otpError) e.target.style.borderColor = '#c49a26'; }}
-                onBlur={(e) => { if (!otpError) e.target.style.borderColor = '#e2e8f0'; }}
-              />
-            </div>
-
-            {otpError && (
-              <div style={{
-                background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.2)',
-                borderRadius: 8, padding: '10px 14px', marginBottom: 14,
-                fontSize: '0.82rem', color: '#dc2626', display: 'flex', alignItems: 'flex-start', gap: 8
-              }}>
-                <i className="fa-solid fa-circle-exclamation" style={{ marginTop: 2, flexShrink: 0 }} />
-                <span>{otpError}</span>
-              </div>
-            )}
-
-            <button
-              type="button"
-              className="btn-auth-submit"
-              onClick={handleOtpVerify}
-              disabled={otpLoading || otpCode.length < 4}
-              style={{
-                width: '100%', padding: '14px 20px', fontSize: '1rem', fontWeight: 700,
-                borderRadius: 10, cursor: otpLoading || otpCode.length < 4 ? 'not-allowed' : 'pointer',
-                opacity: otpLoading || otpCode.length < 4 ? 0.6 : 1,
-                display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-                transition: 'all 0.2s'
-              }}
-            >
-              {otpLoading ? (
-                <><i className="fa-solid fa-spinner fa-spin" /> Vérification...</>
-              ) : (
-                <><i className="fa-solid fa-circle-check" /> Valider mon compte</>
               )}
-            </button>
 
-            <div style={{
-              display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8,
-              marginTop: 18, paddingTop: 16, borderTop: '1px solid #f1f5f9'
-            }}>
-              <span style={{ fontSize: '0.82rem', color: '#64748b' }}>
-                Vous n'avez pas reçu le code ?
-              </span>
-              <button
-                type="button"
-                onClick={handleResendOtp}
-                disabled={otpResendCooldown > 0 || otpLoading}
-                style={{
-                  background: 'none', border: 'none', fontSize: '0.85rem', fontWeight: 700,
-                  color: otpResendCooldown > 0 ? '#94a3b8' : '#c49a26',
-                  cursor: otpResendCooldown > 0 ? 'default' : 'pointer',
-                  display: 'flex', alignItems: 'center', gap: 6, padding: '4px 0'
-                }}
-              >
-                {otpResendCooldown > 0 ? (
-                  <><i className="fa-solid fa-clock" /> Renvoyer dans {otpResendCooldown}s</>
-                ) : (
-                  <><i className="fa-solid fa-rotate-right" /> Renvoyer le code</>
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+              {/* 5. Modal Reçu / Confirmation */}
+              {confirmedOrder && (
+                <div id="modal-confirmation" className="modal" style={{ display: 'block' }}>
+                  <div className="modal-content">
+                    <div className="confirmation-icon" style={{ textAlign: 'center', color: '#10b981', fontSize: '3rem', marginBottom: 12 }}>
+                      <i className="fa-solid fa-circle-check" />
+                    </div>
+                    <h2 style={{ textAlign: 'center' }}>Commande Enregistrée !</h2>
+                    <p style={{ textAlign: 'center', color: 'var(--text-secondary)' }}>
+                      Merci pour votre confiance. Notre équipe va préparer votre colis immédiatement.
+                    </p>
+                    <div style={{ background: '#f8f8f8', padding: 16, borderRadius: 8, margin: '16px 0' }}>
+                      <p><strong>N° de Commande :</strong> {confirmedOrder.id}</p>
+                      <p><strong>Client :</strong> {confirmedOrder.customer?.name} ({confirmedOrder.customer?.phone})</p>
+                      <p><strong>Mode :</strong> {confirmedOrder.deliveryType}</p>
+                      <p><strong>Total à payer :</strong> <strong style={{ color: '#c49a26' }}>{formatPrice(confirmedOrder.total)}</strong></p>
+                    </div>
 
-      {/* 6c. Modal Authentification Administrateur Dédiée */}
-      {adminLoginModalOpen && (
-        <div id="modal-admin-login" className="modal auth-modal-container" style={{ display: 'block' }}>
-          <div className="auth-modal-card" style={{ maxWidth: 440 }}>
-            <button type="button" className="auth-modal-close-btn modal-close" onClick={() => setAdminLoginModalOpen(false)}>
-              <i className="fa-solid fa-xmark" />
-            </button>
-            <div style={{ textAlign: 'center', marginBottom: 20 }}>
-              <div style={{ width: 54, height: 54, borderRadius: '50%', background: '#111', color: '#dfba5c', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.5rem', marginBottom: 12 }}>
-                <i className="fa-solid fa-shield-halved" />
-              </div>
-              <h3 style={{ fontSize: '1.3rem', fontWeight: 800, margin: '0 0 6px 0' }}>Espace Administrateur</h3>
-              <p style={{ fontSize: '0.85rem', color: '#6b7280', margin: 0 }}>Identifiants de gestion requis pour accéder au panneau d'administration.</p>
-            </div>
-            <form className="auth-form-stack" onSubmit={handleAdminLoginForm}>
-              <div className="auth-field">
-                <label className="auth-label">Identifiant Administrateur</label>
-                <input type="email" name="adminEmail" className="auth-input" placeholder="admin@byafrika.com" required autoFocus />
-              </div>
-              <div className="auth-field">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                  <label className="auth-label" style={{ margin: 0 }}>Mot de passe</label>
-                  <button
-                    type="button"
-                    onClick={() => setShowAdminPassword(!showAdminPassword)}
-                    style={{ background: 'none', border: 'none', color: '#dfba5c', cursor: 'pointer', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: 4 }}
-                  >
-                    <i className={`fa-solid ${showAdminPassword ? 'fa-eye-slash' : 'fa-eye'}`} /> {showAdminPassword ? 'Masquer' : 'Afficher'}
-                  </button>
-                </div>
-                <div style={{ position: 'relative' }}>
-                  <input
-                    type={showAdminPassword ? 'text' : 'password'}
-                    name="adminPassword"
-                    className="auth-input"
-                    placeholder="••••••••"
-                    required
-                    style={{ paddingRight: 40 }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowAdminPassword(!showAdminPassword)}
-                    style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: '#9ca3af', cursor: 'pointer', fontSize: '0.95rem' }}
-                  >
-                    <i className={`fa-solid ${showAdminPassword ? 'fa-eye-slash' : 'fa-eye'}`} />
-                  </button>
-                </div>
-              </div>
-              <button type="submit" disabled={authLoading} className="btn-auth-submit" style={{ backgroundColor: '#111', color: '#dfba5c', border: '1px solid #dfba5c' }}>
-                {authLoading ? <i className="fa-solid fa-spinner fa-spin" /> : <><i className="fa-solid fa-lock" style={{ marginRight: 6 }} /> Déverrouiller l'Administration</>}
-              </button>
-              <div style={{ textAlign: 'center', marginTop: 10 }}>
-                <button
-                  type="button"
-                  onClick={() => { setAdminLoginModalOpen(false); setShowAdminResetModal(true); }}
-                  style={{ background: 'none', border: 'none', color: '#dfba5c', fontSize: '0.84rem', cursor: 'pointer', fontWeight: 600 }}
-                >
-                  <i className="fa-solid fa-key" style={{ marginRight: 5 }} /> Définir ou réinitialiser le mot de passe
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal Définition / Réinitialisation directe du mot de passe Admin */}
-      {showAdminResetModal && (
-        <div id="modal-admin-reset" className="modal auth-modal-container" style={{ display: 'block' }}>
-          <div className="auth-modal-card" style={{ maxWidth: 440 }}>
-            <button type="button" className="auth-modal-close-btn modal-close" onClick={() => setShowAdminResetModal(false)}>
-              <i className="fa-solid fa-xmark" />
-            </button>
-            <div style={{ textAlign: 'center', marginBottom: 20 }}>
-              <div style={{ width: 54, height: 54, borderRadius: '50%', background: 'rgba(223, 186, 92, 0.15)', color: 'var(--gold-accent)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.5rem', marginBottom: 12 }}>
-                <i className="fa-solid fa-key" />
-              </div>
-              <h3 style={{ fontSize: '1.3rem', fontWeight: 800, margin: '0 0 6px 0' }}>Changer le mot de passe Administrateur</h3>
-              <p style={{ fontSize: '0.85rem', color: '#6b7280', margin: 0 }}>
-                Renseignez le mot de passe actuel pour définir votre nouveau mot de passe maître sécurisé.
-              </p>
-            </div>
-            <form className="auth-form-stack" onSubmit={handleAdminResetSubmit}>
-              <div className="auth-field">
-                <label className="auth-label">Adresse E-mail Administrateur</label>
-                <input
-                  type="email"
-                  value={adminResetEmail}
-                  onChange={(e) => setAdminResetEmail(e.target.value)}
-                  className="auth-input"
-                  placeholder="admin@byafrika.com"
-                  required
-                />
-              </div>
-              <div className="auth-field">
-                <label className="auth-label">Mot de passe actuel</label>
-                <input
-                  type="password"
-                  value={adminResetCurrentPass}
-                  onChange={(e) => setAdminResetCurrentPass(e.target.value)}
-                  className="auth-input"
-                  placeholder="Mot de passe actuel"
-                  required
-                />
-              </div>
-              <div className="auth-field">
-                <label className="auth-label">Nouveau mot de passe</label>
-                <input
-                  type="password"
-                  value={adminResetNewPass}
-                  onChange={(e) => setAdminResetNewPass(e.target.value)}
-                  className="auth-input"
-                  placeholder="Minimum 6 caractères"
-                  required
-                />
-              </div>
-              <div className="auth-field">
-                <label className="auth-label">Confirmer le nouveau mot de passe</label>
-                <input
-                  type="password"
-                  value={adminResetConfirmPass}
-                  onChange={(e) => setAdminResetConfirmPass(e.target.value)}
-                  className="auth-input"
-                  placeholder="Confirmez le nouveau mot de passe"
-                  required
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={adminResetLoading}
-                className="btn-auth-submit"
-                style={{ backgroundColor: '#111', color: '#dfba5c', border: '1px solid #dfba5c', padding: 12 }}
-              >
-                {adminResetLoading ? (
-                  <i className="fa-solid fa-spinner fa-spin" />
-                ) : (
-                  <>
-                    <i className="fa-solid fa-check" style={{ marginRight: 6 }} /> Enregistrer & Accéder à l'Admin
-                  </>
-                )}
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* 6d. Modal Mot de Passe Oublié */}
-      {forgotModalOpen && (
-        <div id="modal-forgot-password" className="modal auth-modal-container" style={{ display: 'block' }}>
-          <div className="auth-modal-card" style={{ maxWidth: 440 }}>
-            <button type="button" className="auth-modal-close-btn modal-close" onClick={() => setForgotModalOpen(false)}>
-              <i className="fa-solid fa-xmark" />
-            </button>
-            <div style={{ textAlign: 'center', marginBottom: 20 }}>
-              <div style={{ width: 54, height: 54, borderRadius: '50%', background: 'rgba(223, 186, 92, 0.15)', color: 'var(--gold-accent)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.5rem', marginBottom: 12 }}>
-                <i className="fa-solid fa-key" />
-              </div>
-              <h3 style={{ fontSize: '1.3rem', fontWeight: 800, margin: '0 0 6px 0' }}>Mot de passe oublié ?</h3>
-              <p style={{ fontSize: '0.88rem', color: '#6b7280', margin: 0 }}>
-                Entrez votre adresse email. Nous vous enverrons les instructions de réinitialisation, ou recevez une assistance immédiate via WhatsApp.
-              </p>
-            </div>
-            <form className="auth-form-stack" onSubmit={handleForgotPasswordSubmit}>
-              <div className="auth-field">
-                <label className="auth-label">Votre adresse email de compte</label>
-                <input
-                  type="email"
-                  name="forgotEmail"
-                  className="auth-input"
-                  placeholder="exemple@email.com"
-                  defaultValue={forgotEmail}
-                  onChange={(e) => setForgotEmail(e.target.value)}
-                  required
-                  autoFocus
-                />
-              </div>
-
-              <button type="submit" className="btn-auth-submit">
-                <i className="fa-solid fa-paper-plane" style={{ marginRight: 6 }} /> Envoyer le lien de réinitialisation
-              </button>
-
-              <div className="auth-divider">
-                <span>OU ASSISTANCE DIRECTE</span>
-              </div>
-
-              <a
-                href={`https://wa.me/${(config.whatsapp || config.phone || '221770000000').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(`Bonjour BY_AFRIKA, j'ai oublié mon mot de passe pour mon compte (${forgotEmail || 'client'}). Pouvez-vous m'aider à le réinitialiser ?`)}`}
-                target="_blank"
-                rel="noreferrer"
-                className="btn btn-primary"
-                style={{
-                  backgroundColor: '#25D366',
-                  borderColor: '#25D366',
-                  color: '#fff',
-                  width: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 8,
-                  fontWeight: 700,
-                  padding: '12px',
-                  borderRadius: 8
-                }}
-              >
-                <i className="fa-brands fa-whatsapp" style={{ fontSize: '1.2rem' }} />
-                Assistance immédiate via WhatsApp
-              </a>
-
-              <div style={{ textAlign: 'center', marginTop: 14 }}>
-                <a
-                  href="#"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    setForgotModalOpen(false);
-                    setAuthModalOpen(true);
-                  }}
-                  style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', textDecoration: 'underline' }}
-                >
-                  <i className="fa-solid fa-arrow-left" style={{ marginRight: 4 }} /> Retour à la connexion
-                </a>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* 7. Modal Admin Ajout/Modification Produit (Mobile & Ordinateur) */}
-      {showProductFormModal && (
-        <div id="modal-admin-product" className="modal modal-admin-dialog" style={{ display: 'block' }}>
-          <div className="modal-content" style={{ padding: 0 }}>
-            <button type="button" className="auth-modal-close-btn modal-close" onClick={() => setShowProductFormModal(false)}>
-              <i className="fa-solid fa-xmark" />
-            </button>
-            <div style={{ marginBottom: 18 }}>
-              <h2 style={{ fontSize: '1.35rem', fontWeight: 800, margin: '0 0 4px 0', display: 'flex', alignItems: 'center', gap: 8, color: '#111' }}>
-                <i className="fa-solid fa-shirt" style={{ color: '#c49a26' }} />
-                {editingProduct ? 'Modifier le Vêtement' : 'Ajouter un Vêtement'}
-              </h2>
-              <p style={{ fontSize: '0.85rem', color: '#666', margin: 0 }}>
-                {editingProduct ? 'Modifiez les informations de cet article du catalogue.' : 'Prenez une photo ou sélectionnez une image, ajustez les tailles et ajoutez l\'article au catalogue.'}
-              </p>
-            </div>
-            <form className="form-stack" onSubmit={handleSaveProduct}>
-              {/* Photo du Vêtement (Camera / Galerie / Fichier) */}
-              <div style={{ background: '#f9fafb', border: '2px dashed #d1d5db', borderRadius: 12, padding: '16px', marginBottom: 18 }}>
-                <label style={{ display: 'block', fontWeight: 700, fontSize: '0.88rem', color: '#111', marginBottom: 10 }}>
-                  <i className="fa-solid fa-camera" style={{ color: '#c49a26', marginRight: 6 }} />
-                  Photo du Vêtement (depuis Téléphone ou Ordinateur)
-                </label>
-                <div className="admin-photo-picker-row" style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <div style={{ width: 88, height: 88, borderRadius: 10, overflow: 'hidden', border: '1px solid #d1d5db', backgroundColor: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                    <img src={productFormImage || '/tshirt-byafrika.jpg'} alt="Aperçu vêtement" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                  </div>
-                  <div style={{ flex: 1, minWidth: 200 }}>
-                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, background: '#111', color: '#dfba5c', border: '1px solid #dfba5c', padding: '10px 16px', borderRadius: 8, fontSize: '0.88rem', fontWeight: 700, cursor: 'pointer', marginBottom: 10 }}>
-                      <i className="fa-solid fa-cloud-arrow-up" /> Prendre une photo / Galerie
-                      <input type="file" accept="image/*" onChange={handleImageFileChange} style={{ display: 'none' }} />
-                    </label>
-                    <input
-                      type="text"
-                      name="image"
-                      className="form-input"
-                      value={productFormImage}
-                      onChange={(e) => setProductFormImage(e.target.value)}
-                      placeholder="Ou lien URL / fichier (ex: /tshirt-byafrika.jpg)"
-                      style={{ fontSize: '0.82rem', padding: '8px 12px' }}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="form-grid">
-                <div className="form-group">
-                  <label className="form-label">Nom de l'article *</label>
-                  <input type="text" name="name" className="form-input" placeholder="Ex: T-shirt Signature BY_AFRIKA" defaultValue={editingProduct?.name || ''} required autoFocus />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Catégorie *</label>
-                  <select name="category" className="form-input" defaultValue={editingProduct?.category || 'T-shirts'}>
-                    {(config.categories || ['T-shirts', 'Polos', 'Chemises', 'Pantalons', 'Robes', 'Accessoires']).map(c => <option key={c} value={c}>{c}</option>)}
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Genre *</label>
-                  <select name="genre" className="form-input" defaultValue={editingProduct?.genre || 'Unisexe'}>
-                    <option value="Homme">Homme</option>
-                    <option value="Femme">Femme</option>
-                    <option value="Unisexe">Unisexe</option>
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Prix (FCFA) *</label>
-                  <input type="number" name="price" className="form-input" placeholder="15000" defaultValue={editingProduct?.price || 15000} required />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Stock disponible (unités) *</label>
-                  <input type="number" name="stock" className="form-input" placeholder="25" defaultValue={editingProduct?.stock || 25} required />
-                </div>
-              </div>
-
-              {/* Sélecteur de Tailles Tactile pour Mobile & PC */}
-              <div className="form-group full-width" style={{ marginTop: 12 }}>
-                <label className="form-label" style={{ fontWeight: 700, marginBottom: 8, display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Tailles disponibles (Touchez pour sélectionner) *</span>
-                  <span style={{ fontSize: '0.78rem', color: '#c49a26' }}>{productFormSizes.length} sélectionnée(s)</span>
-                </label>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                  {['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'].map(s => {
-                    const isSelected = productFormSizes.includes(s);
-                    return (
-                      <button
-                        key={s}
-                        type="button"
-                        onClick={() => toggleFormSize(s)}
+                    {/* Validation & Envoi WhatsApp */}
+                    <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, padding: 16, margin: '16px 0', textAlign: 'center' }}>
+                      <p style={{ margin: '0 0 10px 0', color: '#166534', fontSize: '0.92rem', fontWeight: 600 }}>
+                        <i className="fa-brands fa-whatsapp" style={{ color: '#25D366', fontSize: '1.2rem', verticalAlign: 'middle', marginRight: 6 }} />
+                        Validation instantanée via WhatsApp :
+                      </p>
+                      <a
+                        href={getWhatsAppOrderUrl(confirmedOrder)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn btn-primary"
                         style={{
-                          padding: '8px 14px',
-                          borderRadius: 6,
-                          border: isSelected ? '2px solid #111' : '1px solid #d1d5db',
-                          background: isSelected ? '#111' : '#fff',
-                          color: isSelected ? '#dfba5c' : '#374151',
-                          fontWeight: 700,
-                          fontSize: '0.88rem',
-                          cursor: 'pointer',
+                          background: '#25D366',
+                          borderColor: '#25D366',
+                          color: '#fff',
+                          width: '100%',
                           display: 'inline-flex',
                           alignItems: 'center',
-                          gap: 6
-                        }}
-                      >
-                        {isSelected && <i className="fa-solid fa-check" style={{ fontSize: '0.75rem' }} />}
-                        {s}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Sélecteur de Couleurs Tactile pour Mobile & PC */}
-              <div className="form-group full-width" style={{ marginTop: 12 }}>
-                <label className="form-label" style={{ fontWeight: 700, marginBottom: 8, display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Couleurs disponibles (Touchez pour sélectionner) *</span>
-                  <span style={{ fontSize: '0.78rem', color: '#c49a26' }}>{productFormColors.length} sélectionnée(s)</span>
-                </label>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                  {['Noir', 'Blanc', 'Bleu Marine', 'Kaki', 'Gris', 'Beige', 'Bordeaux', 'Marron'].map(c => {
-                    const isSelected = productFormColors.includes(c);
-                    return (
-                      <button
-                        key={c}
-                        type="button"
-                        onClick={() => toggleFormColor(c)}
-                        style={{
-                          padding: '8px 14px',
-                          borderRadius: 6,
-                          border: isSelected ? '2px solid #111' : '1px solid #d1d5db',
-                          background: isSelected ? '#111' : '#fff',
-                          color: isSelected ? '#dfba5c' : '#374151',
+                          justifyContent: 'center',
+                          gap: 8,
                           fontWeight: 700,
-                          fontSize: '0.88rem',
-                          cursor: 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 6
+                          padding: '12px',
+                          borderRadius: 8
                         }}
                       >
-                        {isSelected && <i className="fa-solid fa-check" style={{ fontSize: '0.75rem' }} />}
-                        {c}
+                        <i className="fa-brands fa-whatsapp" style={{ fontSize: '1.25rem' }} />
+                        Envoyer & Valider ma commande sur WhatsApp
+                      </a>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: 12 }}>
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        style={{ flex: 1 }}
+                        onClick={() => window.print()}
+                      >
+                        <i className="fa-solid fa-print" /> Imprimer le reçu
                       </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="form-group full-width" style={{ marginTop: 14, background: '#f8fafc', padding: '12px 14px', borderRadius: 8, border: '1px solid #e2e8f0' }}>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 10, cursor: 'pointer', margin: 0 }}>
-                  <input
-                    type="checkbox"
-                    name="featured"
-                    defaultChecked={editingProduct ? editingProduct.featured : true}
-                    style={{ width: 18, height: 18, accentColor: '#dfba5c', cursor: 'pointer' }}
-                  />
-                  <div>
-                    <span style={{ fontWeight: 700, fontSize: '0.9rem', color: '#1e293b', display: 'block' }}>
-                      Afficher en vedette sur l'Accueil (Collections Stars)
-                    </span>
-                    <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
-                      L'article sera visible dans la Boutique générale et mis en avant sur l'Accueil.
-                    </span>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        style={{ flex: 1 }}
+                        onClick={() => setConfirmedOrder(null)}
+                      >
+                        Continuer mes achats
+                      </button>
+                    </div>
                   </div>
-                </label>
-              </div>
-
-              <div className="form-group full-width" style={{ marginTop: 12 }}>
-                <label className="form-label">Description du vêtement</label>
-                <textarea name="description" className="form-input" rows={3} placeholder="Matière en coton peigné premium, coupe moderne..." defaultValue={editingProduct?.description || ''} />
-              </div>
-
-              <div style={{ display: 'flex', gap: 12, marginTop: 18 }}>
-                <button type="button" className="btn btn-outline" style={{ flex: 1, padding: '12px' }} onClick={() => setShowProductFormModal(false)}>
-                  Annuler
-                </button>
-                <button type="submit" className="btn btn-primary" style={{ flex: 2, padding: '12px', fontSize: '0.95rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
-                  <i className="fa-solid fa-check" />
-                  {editingProduct ? 'Enregistrer les modifications' : 'Ajouter au catalogue'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* 7b. Modal Admin Ajout & Modification Rôle / Utilisateur */}
-      {showAddUserModal && (
-        <div id="modal-admin-user" className="modal modal-admin-dialog" style={{ display: 'block', maxWidth: 540 }}>
-          <div className="modal-content" style={{ padding: 24 }}>
-            <button
-              type="button"
-              className="auth-modal-close-btn modal-close"
-              onClick={() => {
-                setShowAddUserModal(false);
-                setEditingUser(null);
-                setAddUserPassword('');
-                setAddUserConfirmPassword('');
-              }}
-            >
-              <i className="fa-solid fa-xmark" />
-            </button>
-            <div style={{ marginBottom: 18 }}>
-              <h2 style={{ fontSize: '1.3rem', fontWeight: 800, margin: '0 0 4px 0', display: 'flex', alignItems: 'center', gap: 8 }}>
-                <i className={`fa-solid ${editingUser ? 'fa-user-pen' : 'fa-user-plus'}`} style={{ color: '#c49a26' }} />
-                {editingUser ? `Modifier les Accès : ${editingUser.name}` : 'Attribuer un Rôle & Définir les Accès'}
-              </h2>
-              <p style={{ fontSize: '0.85rem', color: '#666', margin: 0 }}>
-                {editingUser
-                  ? 'Ajustez les rubriques et modules auxquels ce collaborateur a le droit d\'accéder.'
-                  : 'Ajoutez un collaborateur avec ses identifiants de connexion et définissez ses accès limités.'}
-              </p>
-            </div>
-            <form className="form-stack" onSubmit={handleAddUserSubmit}>
-              <div className="form-group">
-                <label className="form-label">Nom complet du collaborateur *</label>
-                <input
-                  type="text"
-                  name="userName"
-                  className="form-input"
-                  placeholder="Ex: Moussa Ndiaye"
-                  defaultValue={editingUser?.name || ''}
-                  required
-                  autoFocus
-                />
-              </div>
-              <div className="form-group">
-                <label className="form-label">Adresse e-mail professionnelle *</label>
-                <input
-                  type="email"
-                  name="userEmail"
-                  className="form-input"
-                  placeholder="moussa@byafrika.com"
-                  defaultValue={editingUser?.email || ''}
-                  required
-                  readOnly={Boolean(editingUser)}
-                  style={editingUser ? { background: '#f1f5f9', cursor: 'not-allowed' } : {}}
-                />
-              </div>
-              <div className="form-group">
-                <label className="form-label">Rôle attribué *</label>
-                <select
-                  name="userRole"
-                  className="form-input"
-                  defaultValue={editingUser?.role || 'Gestionnaire de commandes'}
-                  onChange={(e) => handleRolePresetChange(e.target.value)}
-                >
-                  <option value="Administrateur">Administrateur (Accès complet)</option>
-                  <option value="Gestionnaire de stock">Gestionnaire de stock (Catalogue & Inventaire)</option>
-                  <option value="Gestionnaire de commandes">Gestionnaire de commandes (Expéditions & Statuts)</option>
-                  <option value="Service Client SAV">Service Client SAV (Réclamations & Messages)</option>
-                </select>
-              </div>
-
-              {/* SECTION : PERMISSIONS & ACCÈS LIMITÉS PAR L'ADMINISTRATEUR */}
-              <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: 14, margin: '12px 0' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                  <label style={{ margin: 0, fontWeight: 700, fontSize: '0.85rem', color: '#1e293b', display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <i className="fa-solid fa-shield-halved" style={{ color: '#c49a26' }} />
-                    Accès limités par l'Admin (Cochez pour autoriser) :
-                  </label>
-                  <span style={{ fontSize: '0.72rem', background: '#e0f2fe', color: '#0369a1', padding: '2px 8px', borderRadius: 10, fontWeight: 700 }}>
-                    Contrôle RBAC
-                  </span>
                 </div>
-                <p style={{ fontSize: '0.75rem', color: '#64748b', margin: '0 0 10px 0' }}>
-                  Ce collaborateur verra UNIQUEMENT les rubriques cochées ci-dessous :
-                </p>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 8 }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.82rem', color: '#334155', cursor: 'pointer', background: '#fff', padding: '8px 10px', borderRadius: 6, border: '1px solid #e2e8f0' }}>
-                    <input
-                      type="checkbox"
-                      checked={rolePermissions.dashboard}
-                      onChange={(e) => setRolePermissions({ ...rolePermissions, dashboard: e.target.checked })}
-                    />
-                    <span><i className="fa-solid fa-chart-line" style={{ marginRight: 4, color: '#3b82f6' }} /> Dashboard & Chiffres</span>
-                  </label>
+              )}
 
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.82rem', color: '#334155', cursor: 'pointer', background: '#fff', padding: '8px 10px', borderRadius: 6, border: '1px solid #e2e8f0' }}>
-                    <input
-                      type="checkbox"
-                      checked={rolePermissions.products}
-                      onChange={(e) => setRolePermissions({ ...rolePermissions, products: e.target.checked })}
-                    />
-                    <span><i className="fa-solid fa-shirt" style={{ marginRight: 4, color: '#f59e0b' }} /> Catalogue & Stocks</span>
-                  </label>
+              {/* 6. Modal Authentification */}
+              {authModalOpen && (
+                <div id="modal-login" className="modal auth-modal-container" style={{ display: 'block' }}>
+                  <div className="auth-modal-card">
+                    <button type="button" className="auth-modal-close-btn modal-close" onClick={() => { setAuthModalOpen(false); setAuthNotice(null); }}>
+                      <i className="fa-solid fa-xmark" />
+                    </button>
+                    <div className="auth-modal-tabs">
+                      <button
+                        type="button"
+                        className={`auth-modal-tab-btn ${authTab === 'login' ? 'active' : ''}`}
+                        onClick={() => { setAuthTab('login'); setAuthNotice(null); }}
+                      >
+                        Se connecter
+                      </button>
+                      <button
+                        type="button"
+                        className={`auth-modal-tab-btn ${authTab === 'register' ? 'active' : ''}`}
+                        onClick={() => { setAuthTab('register'); setAuthNotice(null); }}
+                      >
+                        Créer un compte
+                      </button>
+                    </div>
 
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.82rem', color: '#334155', cursor: 'pointer', background: '#fff', padding: '8px 10px', borderRadius: 6, border: '1px solid #e2e8f0' }}>
-                    <input
-                      type="checkbox"
-                      checked={rolePermissions.orders}
-                      onChange={(e) => setRolePermissions({ ...rolePermissions, orders: e.target.checked })}
-                    />
-                    <span><i className="fa-solid fa-box" style={{ marginRight: 4, color: '#10b981' }} /> Commandes Clients</span>
-                  </label>
+                    {authNotice && (
+                      <div style={{
+                        backgroundColor: authNotice.type === 'success' ? '#f0fdf4' : (authNotice.type === 'warning' ? '#fffbeb' : '#fef2f2'),
+                        border: `1px solid ${authNotice.type === 'success' ? '#86efac' : (authNotice.type === 'warning' ? '#fde68a' : '#fecaca')}`,
+                        color: authNotice.type === 'success' ? '#166534' : (authNotice.type === 'warning' ? '#92400e' : '#991b1b'),
+                        padding: '14px 16px',
+                        borderRadius: '12px',
+                        marginBottom: '18px',
+                        fontSize: '0.88rem',
+                        lineHeight: '1.45'
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                          <i className={`fa-solid ${authNotice.type === 'success' ? 'fa-circle-check' : (authNotice.type === 'warning' ? 'fa-envelope-open-text' : 'fa-circle-exclamation')}`} style={{ marginTop: 2, fontSize: '1.15rem' }} />
+                          <div style={{ flex: 1 }}>{authNotice.text}</div>
+                          <button type="button" onClick={() => setAuthNotice(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', opacity: 0.6, padding: 0 }}>
+                            <i className="fa-solid fa-xmark" />
+                          </button>
+                        </div>
+                        {authNotice.email && (authNotice.type === 'warning' || authNotice.type === 'success') && (
+                          <div style={{ marginTop: 10, textAlign: 'right' }}>
+                            <button
+                              type="button"
+                              disabled={authLoading}
+                              onClick={() => handleResendValidationEmail(authNotice.email)}
+                              style={{
+                                background: 'transparent',
+                                border: '1px solid currentColor',
+                                borderRadius: 6,
+                                padding: '4px 10px',
+                                fontSize: '0.78rem',
+                                fontWeight: 600,
+                                color: 'inherit',
+                                cursor: 'pointer'
+                              }}
+                            >
+                              <i className="fa-solid fa-paper-plane" style={{ marginRight: 5 }} />
+                              Renvoyer l'e-mail de validation
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
 
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.82rem', color: '#334155', cursor: 'pointer', background: '#fff', padding: '8px 10px', borderRadius: 6, border: '1px solid #e2e8f0' }}>
-                    <input
-                      type="checkbox"
-                      checked={rolePermissions.messages}
-                      onChange={(e) => setRolePermissions({ ...rolePermissions, messages: e.target.checked })}
-                    />
-                    <span><i className="fa-solid fa-headset" style={{ marginRight: 4, color: '#8b5cf6' }} /> SAV & Invalidations</span>
-                  </label>
-                </div>
-                <p style={{ margin: '8px 0 0 0', fontSize: '0.75rem', color: '#64748b' }}>
-                  <i className="fa-solid fa-shield-halved" style={{ marginRight: 4, color: '#c49a26' }} />
-                  La configuration du site et la gestion des administrateurs restent strictement réservées au Fondateur (admin@byafrika.com).
-                </p>
-              </div>
+                    {authTab === 'login' ? (
+                      <form className="auth-form-stack" onSubmit={handleAuthSubmit}>
+                        <div className="auth-field">
+                          <label className="auth-label">Adresse e-mail</label>
+                          <input
+                            type="email"
+                            name="email"
+                            className="auth-input"
+                            placeholder="exemple@email.com"
+                            defaultValue={forgotEmail}
+                            onChange={(e) => setForgotEmail(e.target.value)}
+                            required
+                          />
+                        </div>
+                        <div className="auth-field">
+                          <label className="auth-label">Mot de passe</label>
+                          <div className="auth-password-wrapper">
+                            <input
+                              type={showLoginPassword ? 'text' : 'password'}
+                              name="password"
+                              className="auth-input"
+                              placeholder="••••••••"
+                              required
+                            />
+                            <button
+                              type="button"
+                              className="btn-toggle-password"
+                              onClick={() => setShowLoginPassword(prev => !prev)}
+                              aria-label="Afficher ou masquer le mot de passe"
+                            >
+                              <i className={showLoginPassword ? 'fa-regular fa-eye-slash' : 'fa-regular fa-eye'} />
+                            </button>
+                          </div>
+                        </div>
 
-              {/* Bloc Mot de passe et confirmation */}
-              <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: 14, margin: '12px 0' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                  <label className="form-label" style={{ margin: 0, fontWeight: 700, fontSize: '0.85rem', color: '#1e293b' }}>
-                    <i className="fa-solid fa-key" style={{ marginRight: 6, color: '#c49a26' }} />
-                    {editingUser ? 'Changer le mot de passe (Optionnel)' : 'Mot de passe de connexion *'}
-                  </label>
-                  <button
-                    type="button"
-                    onClick={handleGenerateStaffPassword}
-                    style={{ background: 'none', border: 'none', color: '#c49a26', fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, padding: 0 }}
-                    title="Générer automatiquement un mot de passe sécurisé"
-                  >
-                    <i className="fa-solid fa-wand-magic-sparkles" /> Générer un mot de passe
-                  </button>
-                </div>
+                        <div className="auth-forgot-row">
+                          <a
+                            href="#"
+                            className="auth-forgot-link"
+                            onClick={(e) => {
+                              e.preventDefault();
+                              setAuthModalOpen(false);
+                              setForgotModalOpen(true);
+                            }}
+                          >
+                            Mot de passe oublié ?
+                          </a>
+                        </div>
 
-                <div className="form-group" style={{ marginBottom: 10, position: 'relative' }}>
-                  <input
-                    type={showAddUserPassword ? 'text' : 'password'}
-                    name="userPassword"
-                    value={addUserPassword}
-                    onChange={(e) => setAddUserPassword(e.target.value)}
-                    className="form-input"
-                    placeholder={editingUser ? "Laisser vide pour conserver le mot de passe actuel" : "Au moins 6 caractères"}
-                    minLength={editingUser ? 0 : 6}
-                    required={!editingUser}
-                    style={{ paddingRight: 40 }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowAddUserPassword(!showAddUserPassword)}
-                    style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: '#64748b', cursor: 'pointer' }}
-                    title={showAddUserPassword ? 'Masquer' : 'Afficher'}
-                  >
-                    <i className={`fa-solid ${showAddUserPassword ? 'fa-eye-slash' : 'fa-eye'}`} />
-                  </button>
-                </div>
+                        <button type="submit" className="btn-auth-submit" disabled={authLoading}>
+                          {authLoading ? 'Connexion en cours...' : 'Se connecter'}
+                        </button>
 
-                {(!editingUser || addUserPassword.length > 0) && (
-                  <div className="form-group" style={{ marginBottom: 4 }}>
-                    <label className="form-label" style={{ fontSize: '0.8rem', color: '#64748b', marginBottom: 4 }}>Confirmer le mot de passe *</label>
-                    <input
-                      type={showAddUserPassword ? 'text' : 'password'}
-                      name="userConfirmPassword"
-                      value={addUserConfirmPassword}
-                      onChange={(e) => setAddUserConfirmPassword(e.target.value)}
-                      className="form-input"
-                      placeholder="Répétez le mot de passe"
-                      minLength={6}
-                      required={!editingUser || addUserPassword.length > 0}
-                    />
+                        <div className="auth-divider">
+                          <span>OU CONTINUER AVEC</span>
+                        </div>
+
+                        <button type="button" className="btn-google-auth" onClick={handleGoogleAuthClick} disabled={authLoading}>
+                          <svg className="google-icon" viewBox="0 0 24 24" width="18" height="18">
+                            <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                            <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                            <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                            <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+                          </svg>
+                          <span>Continuer avec Google</span>
+                        </button>
+                      </form>
+                    ) : (
+                      <form className="auth-form-stack" onSubmit={handleAuthSubmit}>
+                        <div className="auth-field">
+                          <label className="auth-label">Nom complet</label>
+                          <input type="text" name="name" className="auth-input" placeholder="Votre prénom et nom" required />
+                        </div>
+                        <div className="auth-field">
+                          <label className="auth-label">Adresse e-mail</label>
+                          <input type="email" name="email" className="auth-input" placeholder="exemple@email.com" required />
+                        </div>
+                        <div className="auth-field">
+                          <label className="auth-label">Mot de passe (min. 6 caractères)</label>
+                          <div className="auth-password-wrapper">
+                            <input
+                              type={showRegisterPassword ? 'text' : 'password'}
+                              name="password"
+                              className="auth-input"
+                              placeholder="Choisir un mot de passe"
+                              required
+                            />
+                            <button
+                              type="button"
+                              className="btn-toggle-password"
+                              onClick={() => setShowRegisterPassword(prev => !prev)}
+                              aria-label="Afficher ou masquer le mot de passe"
+                            >
+                              <i className={showRegisterPassword ? 'fa-regular fa-eye-slash' : 'fa-regular fa-eye'} />
+                            </button>
+                          </div>
+                        </div>
+                        <div className="auth-field">
+                          <label className="auth-label">Confirmer le mot de passe</label>
+                          <div className="auth-password-wrapper">
+                            <input
+                              type={showConfirmPassword ? 'text' : 'password'}
+                              name="confirmPassword"
+                              className="auth-input"
+                              placeholder="Répétez le mot de passe"
+                              required
+                            />
+                            <button
+                              type="button"
+                              className="btn-toggle-password"
+                              onClick={() => setShowConfirmPassword(prev => !prev)}
+                              aria-label="Afficher ou masquer la confirmation du mot de passe"
+                            >
+                              <i className={showConfirmPassword ? 'fa-regular fa-eye-slash' : 'fa-regular fa-eye'} />
+                            </button>
+                          </div>
+                        </div>
+                        <button type="submit" className="btn-auth-submit" disabled={authLoading}>
+                          {authLoading ? 'Validation en cours...' : 'Créer mon compte'}
+                        </button>
+
+                        <div className="auth-divider">
+                          <span>OU CONTINUER AVEC</span>
+                        </div>
+
+                        <button type="button" className="btn-google-auth" onClick={handleGoogleAuthClick} disabled={authLoading}>
+                          <svg className="google-icon" viewBox="0 0 24 24" width="18" height="18">
+                            <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                            <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                            <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                            <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+                          </svg>
+                          <span>S'inscrire avec Google</span>
+                        </button>
+                      </form>
+                    )}
                   </div>
-                )}
-                <p style={{ margin: '8px 0 0 0', fontSize: '0.75rem', color: '#64748b' }}>
-                  <i className="fa-solid fa-circle-info" style={{ marginRight: 4 }} />
-                  Ce mot de passe permettra à ce rôle de se connecter au site via l'Espace Administrateur ou la page de connexion.
-                </p>
-              </div>
+                </div>
+              )}
 
-              <div style={{ display: 'flex', gap: 12, marginTop: 18 }}>
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  style={{ flex: 1 }}
-                  onClick={() => {
-                    setShowAddUserModal(false);
-                    setEditingUser(null);
-                    setAddUserPassword('');
-                    setAddUserConfirmPassword('');
+              {/* 6b. Modal OTP / Code de Validation Email (compatible 4 à 10 chiffres / Brevo) */}
+              {otpModalOpen && (
+                <div
+                  id="modal-otp-verification"
+                  className="modal auth-modal-container"
+                  style={{
+                    display: 'block',
+                    position: 'fixed',
+                    top: '50%',
+                    left: '50%',
+                    transform: 'translate(-50%, -50%)',
+                    zIndex: 2500,
+                    width: '92%',
+                    maxWidth: 440
                   }}
-                  disabled={addUserLoading}
                 >
-                  Annuler
-                </button>
-                <button type="submit" className="btn btn-primary" style={{ flex: 2 }} disabled={addUserLoading}>
-                  {addUserLoading ? (
-                    <span><i className="fa-solid fa-spinner fa-spin" style={{ marginRight: 6 }} /> Enregistrement...</span>
-                  ) : (
-                    <span>
-                      <i className={`fa-solid ${editingUser ? 'fa-check' : 'fa-user-check'}`} style={{ marginRight: 6 }} />
-                      {editingUser ? 'Enregistrer les modifications' : 'Créer l\'accès & le rôle'}
-                    </span>
-                  )}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+                  <div className="auth-modal-card otp-modal-card" style={{ maxWidth: 440 }}>
+                    <button type="button" className="auth-modal-close-btn modal-close" onClick={() => { setOtpModalOpen(false); setOtpCode(''); setOtpError(''); }}>
+                      <i className="fa-solid fa-xmark" />
+                    </button>
 
-      {/* 8. Toast de Notification */}
-      {toastMessage && (
-        <div id="toast" className="toast" style={{ display: 'block' }}>
-          <span>{toastMessage}</span>
-        </div>
-      )}
+                    <div style={{ textAlign: 'center', marginBottom: 24 }}>
+                      <div style={{
+                        width: 64, height: 64, borderRadius: '50%',
+                        background: 'linear-gradient(135deg, rgba(223,186,92,0.15), rgba(196,154,38,0.2))',
+                        color: '#c49a26', display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                        fontSize: '1.7rem', marginBottom: 14
+                      }}>
+                        <i className="fa-solid fa-envelope" />
+                      </div>
+                      <h3 style={{ fontSize: '1.3rem', fontWeight: 800, margin: '0 0 8px 0', color: '#1e293b' }}>
+                        Vérification de votre e-mail
+                      </h3>
+                      <p style={{ fontSize: '0.88rem', color: '#64748b', margin: 0, lineHeight: 1.5 }}>
+                        Un code de validation a été envoyé à<br />
+                        <strong style={{ color: '#1e293b', fontWeight: 700 }}>{otpEmail}</strong>
+                      </p>
+                      <p style={{ fontSize: '0.76rem', color: '#94a3b8', margin: '8px 0 0' }}>
+                        <i className="fa-solid fa-circle-info" style={{ marginRight: 4 }} />
+                        Saisissez votre code ci-dessous ou cliquez directement sur le lien dans l'e-mail.
+                      </p>
+                    </div>
 
-      {/* 9. Cookie Consent Banner */}
-      {!cookieConsent && (
-        <div id="cookie-banner" className="cookie-banner" style={{ display: 'block' }}>
-          <div className="cookie-container">
-            <div className="cookie-icon">
-              <i className="fa-solid fa-cookie-bite" />
-            </div>
-            <div className="cookie-text">
-              <h4>Gestion des Cookies & Vie Privée</h4>
-              <p>
-                Nous utilisons des cookies essentiels pour enregistrer vos sélections de panier et vous garantir une
-                expérience d'achat optimale sur <strong>BY_AFRIKA</strong>. Consultez notre{' '}
-                <a
-                  href="#"
-                  className="cookie-policy-link"
-                  onClick={(e) => { e.preventDefault(); setActivePage('confidentialite'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                  style={{ color: '#dfba5c', textDecoration: 'underline' }}
-                >
-                  Politique de Confidentialité
-                </a>.
-              </p>
-            </div>
-            <div className="cookie-actions">
-              <button
-                type="button"
-                id="btn-accept-cookies"
-                className="btn btn-primary btn-sm"
-                onClick={() => {
-                  setCookieConsent(true);
-                  localStorage.setItem('byafrika_cookie_consent', 'all');
-                }}
-              >
-                Accepter tout
-              </button>
-              <button
-                type="button"
-                id="btn-refuse-cookies"
-                className="btn btn-secondary btn-sm"
-                onClick={() => {
-                  setCookieConsent(true);
-                  localStorage.setItem('byafrika_cookie_consent', 'essential');
-                }}
-              >
-                Essentiels uniquement
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </>
-  );
+                    <div style={{ margin: '0 0 16px' }}>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        className="otp-code-input"
+                        placeholder="Entrez le code"
+                        value={otpCode}
+                        onChange={(e) => {
+                          const val = e.target.value.replace(/[^0-9]/g, '');
+                          setOtpCode(val);
+                          setOtpError('');
+                        }}
+                        maxLength={10}
+                        autoFocus
+                        style={{
+                          width: '100%', padding: '16px 20px', fontSize: '1.6rem', fontWeight: 800,
+                          textAlign: 'center', letterSpacing: '0.3em', borderRadius: 12,
+                          border: otpError ? '2px solid #ef4444' : '2px solid #e2e8f0',
+                          outline: 'none', transition: 'border-color 0.2s',
+                          background: '#f8fafc', color: '#1e293b', fontFamily: 'monospace'
+                        }}
+                        onFocus={(e) => { if (!otpError) e.target.style.borderColor = '#c49a26'; }}
+                        onBlur={(e) => { if (!otpError) e.target.style.borderColor = '#e2e8f0'; }}
+                      />
+                    </div>
+
+                    {otpError && (
+                      <div style={{
+                        background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.2)',
+                        borderRadius: 8, padding: '10px 14px', marginBottom: 14,
+                        fontSize: '0.82rem', color: '#dc2626', display: 'flex', alignItems: 'flex-start', gap: 8
+                      }}>
+                        <i className="fa-solid fa-circle-exclamation" style={{ marginTop: 2, flexShrink: 0 }} />
+                        <span>{otpError}</span>
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      className="btn-auth-submit"
+                      onClick={handleOtpVerify}
+                      disabled={otpLoading || otpCode.length < 4}
+                      style={{
+                        width: '100%', padding: '14px 20px', fontSize: '1rem', fontWeight: 700,
+                        borderRadius: 10, cursor: otpLoading || otpCode.length < 4 ? 'not-allowed' : 'pointer',
+                        opacity: otpLoading || otpCode.length < 4 ? 0.6 : 1,
+                        display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+                        transition: 'all 0.2s'
+                      }}
+                    >
+                      {otpLoading ? (
+                        <><i className="fa-solid fa-spinner fa-spin" /> Vérification...</>
+                      ) : (
+                        <><i className="fa-solid fa-circle-check" /> Valider mon compte</>
+                      )}
+                    </button>
+
+                    <div style={{
+                      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8,
+                      marginTop: 18, paddingTop: 16, borderTop: '1px solid #f1f5f9'
+                    }}>
+                      <span style={{ fontSize: '0.82rem', color: '#64748b' }}>
+                        Vous n'avez pas reçu le code ?
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleResendOtp}
+                        disabled={otpResendCooldown > 0 || otpLoading}
+                        style={{
+                          background: 'none', border: 'none', fontSize: '0.85rem', fontWeight: 700,
+                          color: otpResendCooldown > 0 ? '#94a3b8' : '#c49a26',
+                          cursor: otpResendCooldown > 0 ? 'default' : 'pointer',
+                          display: 'flex', alignItems: 'center', gap: 6, padding: '4px 0'
+                        }}
+                      >
+                        {otpResendCooldown > 0 ? (
+                          <><i className="fa-solid fa-clock" /> Renvoyer dans {otpResendCooldown}s</>
+                        ) : (
+                          <><i className="fa-solid fa-rotate-right" /> Renvoyer le code</>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* 6c. Modal Authentification Administrateur Dédiée */}
+              {adminLoginModalOpen && (
+                <div id="modal-admin-login" className="modal auth-modal-container" style={{ display: 'block' }}>
+                  <div className="auth-modal-card" style={{ maxWidth: 440 }}>
+                    <button type="button" className="auth-modal-close-btn modal-close" onClick={() => setAdminLoginModalOpen(false)}>
+                      <i className="fa-solid fa-xmark" />
+                    </button>
+                    <div style={{ textAlign: 'center', marginBottom: 20 }}>
+                      <div style={{ width: 54, height: 54, borderRadius: '50%', background: '#111', color: '#dfba5c', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.5rem', marginBottom: 12 }}>
+                        <i className="fa-solid fa-shield-halved" />
+                      </div>
+                      <h3 style={{ fontSize: '1.3rem', fontWeight: 800, margin: '0 0 6px 0' }}>Espace Administrateur</h3>
+                      <p style={{ fontSize: '0.85rem', color: '#6b7280', margin: 0 }}>Identifiants de gestion requis pour accéder au panneau d'administration.</p>
+                    </div>
+                    <form className="auth-form-stack" onSubmit={handleAdminLoginForm}>
+                      <div className="auth-field">
+                        <label className="auth-label">Identifiant Administrateur</label>
+                        <input type="email" name="adminEmail" className="auth-input" placeholder="admin@byafrika.com" required autoFocus />
+                      </div>
+                      <div className="auth-field">
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                          <label className="auth-label" style={{ margin: 0 }}>Mot de passe</label>
+                          <button
+                            type="button"
+                            onClick={() => setShowAdminPassword(!showAdminPassword)}
+                            style={{ background: 'none', border: 'none', color: '#dfba5c', cursor: 'pointer', fontSize: '0.78rem', display: 'flex', alignItems: 'center', gap: 4 }}
+                          >
+                            <i className={`fa-solid ${showAdminPassword ? 'fa-eye-slash' : 'fa-eye'}`} /> {showAdminPassword ? 'Masquer' : 'Afficher'}
+                          </button>
+                        </div>
+                        <div style={{ position: 'relative' }}>
+                          <input
+                            type={showAdminPassword ? 'text' : 'password'}
+                            name="adminPassword"
+                            className="auth-input"
+                            placeholder="••••••••"
+                            required
+                            style={{ paddingRight: 40 }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowAdminPassword(!showAdminPassword)}
+                            style={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: '#9ca3af', cursor: 'pointer', fontSize: '0.95rem' }}
+                          >
+                            <i className={`fa-solid ${showAdminPassword ? 'fa-eye-slash' : 'fa-eye'}`} />
+                          </button>
+                        </div>
+                      </div>
+                      <button type="submit" disabled={authLoading} className="btn-auth-submit" style={{ backgroundColor: '#111', color: '#dfba5c', border: '1px solid #dfba5c' }}>
+                        {authLoading ? <i className="fa-solid fa-spinner fa-spin" /> : <><i className="fa-solid fa-lock" style={{ marginRight: 6 }} /> Déverrouiller l'Administration</>}
+                      </button>
+                      <div style={{ textAlign: 'center', marginTop: 10 }}>
+                        <button
+                          type="button"
+                          onClick={() => { setAdminLoginModalOpen(false); setShowAdminResetModal(true); }}
+                          style={{ background: 'none', border: 'none', color: '#dfba5c', fontSize: '0.84rem', cursor: 'pointer', fontWeight: 600 }}
+                        >
+                          <i className="fa-solid fa-key" style={{ marginRight: 5 }} /> Définir ou réinitialiser le mot de passe
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                </div>
+              )}
+
+              {/* Modal Définition / Réinitialisation directe du mot de passe Admin */}
+              {showAdminResetModal && (
+                <div id="modal-admin-reset" className="modal auth-modal-container" style={{ display: 'block' }}>
+                  <div className="auth-modal-card" style={{ maxWidth: 440 }}>
+                    <button type="button" className="auth-modal-close-btn modal-close" onClick={() => setShowAdminResetModal(false)}>
+                      <i className="fa-solid fa-xmark" />
+                    </button>
+                    <div style={{ textAlign: 'center', marginBottom: 20 }}>
+                      <div style={{ width: 54, height: 54, borderRadius: '50%', background: 'rgba(223, 186, 92, 0.15)', color: 'var(--gold-accent)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.5rem', marginBottom: 12 }}>
+                        <i className="fa-solid fa-key" />
+                      </div>
+                      <h3 style={{ fontSize: '1.3rem', fontWeight: 800, margin: '0 0 6px 0' }}>Changer le mot de passe Administrateur</h3>
+                      <p style={{ fontSize: '0.85rem', color: '#6b7280', margin: 0 }}>
+                        Renseignez le mot de passe actuel pour définir votre nouveau mot de passe maître sécurisé.
+                      </p>
+                    </div>
+                    <form className="auth-form-stack" onSubmit={handleAdminResetSubmit}>
+                      <div className="auth-field">
+                        <label className="auth-label">Adresse E-mail Administrateur</label>
+                        <input
+                          type="email"
+                          value={adminResetEmail}
+                          onChange={(e) => setAdminResetEmail(e.target.value)}
+                          className="auth-input"
+                          placeholder="admin@byafrika.com"
+                          required
+                        />
+                      </div>
+                      <div className="auth-field">
+                        <label className="auth-label">Mot de passe actuel</label>
+                        <input
+                          type="password"
+                          value={adminResetCurrentPass}
+                          onChange={(e) => setAdminResetCurrentPass(e.target.value)}
+                          className="auth-input"
+                          placeholder="Mot de passe actuel"
+                          required
+                        />
+                      </div>
+                      <div className="auth-field">
+                        <label className="auth-label">Nouveau mot de passe</label>
+                        <input
+                          type="password"
+                          value={adminResetNewPass}
+                          onChange={(e) => setAdminResetNewPass(e.target.value)}
+                          className="auth-input"
+                          placeholder="Minimum 6 caractères"
+                          required
+                        />
+                      </div>
+                      <div className="auth-field">
+                        <label className="auth-label">Confirmer le nouveau mot de passe</label>
+                        <input
+                          type="password"
+                          value={adminResetConfirmPass}
+                          onChange={(e) => setAdminResetConfirmPass(e.target.value)}
+                          className="auth-input"
+                          placeholder="Confirmez le nouveau mot de passe"
+                          required
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={adminResetLoading}
+                        className="btn-auth-submit"
+                        style={{ backgroundColor: '#111', color: '#dfba5c', border: '1px solid #dfba5c', padding: 12 }}
+                      >
+                        {adminResetLoading ? (
+                          <i className="fa-solid fa-spinner fa-spin" />
+                        ) : (
+                          <>
+                            <i className="fa-solid fa-check" style={{ marginRight: 6 }} /> Enregistrer & Accéder à l'Admin
+                          </>
+                        )}
+                      </button>
+                    </form>
+                  </div>
+                </div>
+              )}
+
+              {/* 6d. Modal Mot de Passe Oublié */}
+              {forgotModalOpen && (
+                <div id="modal-forgot-password" className="modal auth-modal-container" style={{ display: 'block' }}>
+                  <div className="auth-modal-card" style={{ maxWidth: 440 }}>
+                    <button type="button" className="auth-modal-close-btn modal-close" onClick={() => setForgotModalOpen(false)}>
+                      <i className="fa-solid fa-xmark" />
+                    </button>
+                    <div style={{ textAlign: 'center', marginBottom: 20 }}>
+                      <div style={{ width: 54, height: 54, borderRadius: '50%', background: 'rgba(223, 186, 92, 0.15)', color: 'var(--gold-accent)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.5rem', marginBottom: 12 }}>
+                        <i className="fa-solid fa-key" />
+                      </div>
+                      <h3 style={{ fontSize: '1.3rem', fontWeight: 800, margin: '0 0 6px 0' }}>Mot de passe oublié ?</h3>
+                      <p style={{ fontSize: '0.88rem', color: '#6b7280', margin: 0 }}>
+                        Entrez votre adresse email. Nous vous enverrons les instructions de réinitialisation, ou recevez une assistance immédiate via WhatsApp.
+                      </p>
+                    </div>
+                    <form className="auth-form-stack" onSubmit={handleForgotPasswordSubmit}>
+                      <div className="auth-field">
+                        <label className="auth-label">Votre adresse email de compte</label>
+                        <input
+                          type="email"
+                          name="forgotEmail"
+                          className="auth-input"
+                          placeholder="exemple@email.com"
+                          defaultValue={forgotEmail}
+                          onChange={(e) => setForgotEmail(e.target.value)}
+                          required
+                          autoFocus
+                        />
+                      </div>
+
+                      <button type="submit" className="btn-auth-submit">
+                        <i className="fa-solid fa-paper-plane" style={{ marginRight: 6 }} /> Envoyer le lien de réinitialisation
+                      </button>
+
+                      <div className="auth-divider">
+                        <span>OU ASSISTANCE DIRECTE</span>
+                      </div>
+
+                      <a
+                        href={`https://wa.me/${(config.whatsapp || config.phone || '221770000000').replace(/[^0-9]/g, '')}?text=${encodeURIComponent(`Bonjour BY_AFRIKA, j'ai oublié mon mot de passe pour mon compte (${forgotEmail || 'client'}). Pouvez-vous m'aider à le réinitialiser ?`)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn btn-primary"
+                        style={{
+                          backgroundColor: '#25D366',
+                          borderColor: '#25D366',
+                          color: '#fff',
+                          width: '100%',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 8,
+                          fontWeight: 700,
+                          padding: '12px',
+                          borderRadius: 8
+                        }}
+                      >
+                        <i className="fa-brands fa-whatsapp" style={{ fontSize: '1.2rem' }} />
+                        Assistance immédiate via WhatsApp
+                      </a>
+
+                      <div style={{ textAlign: 'center', marginTop: 14 }}>
+                        <a
+                          href="#"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            setForgotModalOpen(false);
+                            setAuthModalOpen(true);
+                          }}
+                          style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', textDecoration: 'underline' }}
+                        >
+                          <i className="fa-solid fa-arrow-left" style={{ marginRight: 4 }} /> Retour à la connexion
+                        </a>
+                      </div>
+                    </form>
+                  </div>
+                </div>
+              )}
+
+              {/* 7. Modal Admin Ajout/Modification Produit (Mobile & Ordinateur) */}
+              {showProductFormModal && (
+                <div id="modal-admin-product" className="modal modal-admin-dialog" style={{ display: 'block' }}>
+                  <div className="modal-content" style={{ padding: 0 }}>
+                    <button type="button" className="auth-modal-close-btn modal-close" onClick={() => setShowProductFormModal(false)}>
+                      <i className="fa-solid fa-xmark" />
+                    </button>
+                    <div style={{ marginBottom: 18 }}>
+                      <h2 style={{ fontSize: '1.35rem', fontWeight: 800, margin: '0 0 4px 0', display: 'flex', alignItems: 'center', gap: 8, color: '#111' }}>
+                        <i className="fa-solid fa-shirt" style={{ color: '#c49a26' }} />
+                        {editingProduct ? 'Modifier le Vêtement' : 'Ajouter un Vêtement'}
+                      </h2>
+                      <p style={{ fontSize: '0.85rem', color: '#666', margin: 0 }}>
+                        {editingProduct ? 'Modifiez les informations de cet article du catalogue.' : 'Prenez une photo ou sélectionnez une image, ajustez les tailles et ajoutez l\'article au catalogue.'}
+                      </p>
+                    </div>
+                    <form className="form-stack" onSubmit={handleSaveProduct}>
+                      {/* Photo du Vêtement (Camera / Galerie / Fichier) */}
+                      <div style={{ background: '#f9fafb', border: '2px dashed #d1d5db', borderRadius: 12, padding: '16px', marginBottom: 18 }}>
+                        <label style={{ display: 'block', fontWeight: 700, fontSize: '0.88rem', color: '#111', marginBottom: 10 }}>
+                          <i className="fa-solid fa-camera" style={{ color: '#c49a26', marginRight: 6 }} />
+                          Photo du Vêtement (depuis Téléphone ou Ordinateur)
+                        </label>
+                        <div className="admin-photo-picker-row" style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
+                          <div style={{ width: 88, height: 88, borderRadius: 10, overflow: 'hidden', border: '1px solid #d1d5db', backgroundColor: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                            <img src={productFormImage || '/tshirt-byafrika.jpg'} alt="Aperçu vêtement" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                          </div>
+                          <div style={{ flex: 1, minWidth: 200 }}>
+                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, background: '#111', color: '#dfba5c', border: '1px solid #dfba5c', padding: '10px 16px', borderRadius: 8, fontSize: '0.88rem', fontWeight: 700, cursor: 'pointer', marginBottom: 10 }}>
+                              <i className="fa-solid fa-cloud-arrow-up" /> Prendre une photo / Galerie
+                              <input type="file" accept="image/*" onChange={handleImageFileChange} style={{ display: 'none' }} />
+                            </label>
+                            <input
+                              type="text"
+                              name="image"
+                              className="form-input"
+                              value={productFormImage}
+                              onChange={(e) => setProductFormImage(e.target.value)}
+                              placeholder="Ou lien URL / fichier (ex: /tshirt-byafrika.jpg)"
+                              style={{ fontSize: '0.82rem', padding: '8px 12px' }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="form-grid">
+                        <div className="form-group">
+                          <label className="form-label">Nom de l'article *</label>
+                          <input type="text" name="name" className="form-input" placeholder="Ex: T-shirt Signature BY_AFRIKA" defaultValue={editingProduct?.name || ''} required autoFocus />
+                        </div>
+                        <div className="form-group">
+                          <label className="form-label">Catégorie *</label>
+                          <select name="category" className="form-input" defaultValue={editingProduct?.category || 'T-shirts'}>
+                            {(config.categories || ['T-shirts', 'Polos', 'Chemises', 'Pantalons', 'Robes', 'Accessoires']).map(c => <option key={c} value={c}>{c}</option>)}
+                          </select>
+                        </div>
+                        <div className="form-group">
+                          <label className="form-label">Genre *</label>
+                          <select name="genre" className="form-input" defaultValue={editingProduct?.genre || 'Unisexe'}>
+                            <option value="Homme">Homme</option>
+                            <option value="Femme">Femme</option>
+                            <option value="Unisexe">Unisexe</option>
+                          </select>
+                        </div>
+                        <div className="form-group">
+                          <label className="form-label">Prix (FCFA) *</label>
+                          <input type="number" name="price" className="form-input" placeholder="15000" defaultValue={editingProduct?.price || 15000} required />
+                        </div>
+                        <div className="form-group">
+                          <label className="form-label">Stock disponible (unités) *</label>
+                          <input type="number" name="stock" className="form-input" placeholder="25" defaultValue={editingProduct?.stock || 25} required />
+                        </div>
+                      </div>
+
+                      {/* Sélecteur de Tailles Tactile pour Mobile & PC */}
+                      <div className="form-group full-width" style={{ marginTop: 12 }}>
+                        <label className="form-label" style={{ fontWeight: 700, marginBottom: 8, display: 'flex', justifyContent: 'space-between' }}>
+                          <span>Tailles disponibles (Touchez pour sélectionner) *</span>
+                          <span style={{ fontSize: '0.78rem', color: '#c49a26' }}>{productFormSizes.length} sélectionnée(s)</span>
+                        </label>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                          {['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'].map(s => {
+                            const isSelected = productFormSizes.includes(s);
+                            return (
+                              <button
+                                key={s}
+                                type="button"
+                                onClick={() => toggleFormSize(s)}
+                                style={{
+                                  padding: '8px 14px',
+                                  borderRadius: 6,
+                                  border: isSelected ? '2px solid #111' : '1px solid #d1d5db',
+                                  background: isSelected ? '#111' : '#fff',
+                                  color: isSelected ? '#dfba5c' : '#374151',
+                                  fontWeight: 700,
+                                  fontSize: '0.88rem',
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 6
+                                }}
+                              >
+                                {isSelected && <i className="fa-solid fa-check" style={{ fontSize: '0.75rem' }} />}
+                                {s}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Sélecteur de Couleurs Tactile pour Mobile & PC */}
+                      <div className="form-group full-width" style={{ marginTop: 12 }}>
+                        <label className="form-label" style={{ fontWeight: 700, marginBottom: 8, display: 'flex', justifyContent: 'space-between' }}>
+                          <span>Couleurs disponibles (Touchez pour sélectionner) *</span>
+                          <span style={{ fontSize: '0.78rem', color: '#c49a26' }}>{productFormColors.length} sélectionnée(s)</span>
+                        </label>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                          {['Noir', 'Blanc', 'Bleu Marine', 'Kaki', 'Gris', 'Beige', 'Bordeaux', 'Marron'].map(c => {
+                            const isSelected = productFormColors.includes(c);
+                            return (
+                              <button
+                                key={c}
+                                type="button"
+                                onClick={() => toggleFormColor(c)}
+                                style={{
+                                  padding: '8px 14px',
+                                  borderRadius: 6,
+                                  border: isSelected ? '2px solid #111' : '1px solid #d1d5db',
+                                  background: isSelected ? '#111' : '#fff',
+                                  color: isSelected ? '#dfba5c' : '#374151',
+                                  fontWeight: 700,
+                                  fontSize: '0.88rem',
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 6
+                                }}
+                              >
+                                {isSelected && <i className="fa-solid fa-check" style={{ fontSize: '0.75rem' }} />}
+                                {c}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="form-group full-width" style={{ marginTop: 14, background: '#f8fafc', padding: '12px 14px', borderRadius: 8, border: '1px solid #e2e8f0' }}>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 10, cursor: 'pointer', margin: 0 }}>
+                          <input
+                            type="checkbox"
+                            name="featured"
+                            defaultChecked={editingProduct ? editingProduct.featured : true}
+                            style={{ width: 18, height: 18, accentColor: '#dfba5c', cursor: 'pointer' }}
+                          />
+                          <div>
+                            <span style={{ fontWeight: 700, fontSize: '0.9rem', color: '#1e293b', display: 'block' }}>
+                              Afficher en vedette sur l'Accueil (Collections Stars)
+                            </span>
+                            <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
+                              L'article sera visible dans la Boutique générale et mis en avant sur l'Accueil.
+                            </span>
+                          </div>
+                        </label>
+                      </div>
+
+                      <div className="form-group full-width" style={{ marginTop: 12 }}>
+                        <label className="form-label">Description du vêtement</label>
+                        <textarea name="description" className="form-input" rows={3} placeholder="Matière en coton peigné premium, coupe moderne..." defaultValue={editingProduct?.description || ''} />
+                      </div>
+
+                      <div style={{ display: 'flex', gap: 12, marginTop: 18 }}>
+                        <button type="button" className="btn btn-outline" style={{ flex: 1, padding: '12px' }} onClick={() => setShowProductFormModal(false)}>
+                          Annuler
+                        </button>
+                        <button type="submit" className="btn btn-primary" style={{ flex: 2, padding: '12px', fontSize: '0.95rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+                          <i className="fa-solid fa-check" />
+                          {editingProduct ? 'Enregistrer les modifications' : 'Ajouter au catalogue'}
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                </div>
+              )}
+
+              {/* 7b. Modal Admin Ajout & Modification Rôle / Utilisateur */}
+              {showAddUserModal && (
+                <div id="modal-admin-user" className="modal modal-admin-dialog" style={{ display: 'block', maxWidth: 540 }}>
+                  <div className="modal-content" style={{ padding: 24 }}>
+                    <button
+                      type="button"
+                      className="auth-modal-close-btn modal-close"
+                      onClick={() => {
+                        setShowAddUserModal(false);
+                        setEditingUser(null);
+                        setAddUserPassword('');
+                        setAddUserConfirmPassword('');
+                      }}
+                    >
+                      <i className="fa-solid fa-xmark" />
+                    </button>
+                    <div style={{ marginBottom: 18 }}>
+                      <h2 style={{ fontSize: '1.3rem', fontWeight: 800, margin: '0 0 4px 0', display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <i className={`fa-solid ${editingUser ? 'fa-user-pen' : 'fa-user-plus'}`} style={{ color: '#c49a26' }} />
+                        {editingUser ? `Modifier les Accès : ${editingUser.name}` : 'Attribuer un Rôle & Définir les Accès'}
+                      </h2>
+                      <p style={{ fontSize: '0.85rem', color: '#666', margin: 0 }}>
+                        {editingUser
+                          ? 'Ajustez les rubriques et modules auxquels ce collaborateur a le droit d\'accéder.'
+                          : 'Ajoutez un collaborateur avec ses identifiants de connexion et définissez ses accès limités.'}
+                      </p>
+                    </div>
+                    <form className="form-stack" onSubmit={handleAddUserSubmit}>
+                      <div className="form-group">
+                        <label className="form-label">Nom complet du collaborateur *</label>
+                        <input
+                          type="text"
+                          name="userName"
+                          className="form-input"
+                          placeholder="Ex: Moussa Ndiaye"
+                          defaultValue={editingUser?.name || ''}
+                          required
+                          autoFocus
+                        />
+                      </div>
+                      <div className="form-group">
+                        <label className="form-label">Adresse e-mail professionnelle *</label>
+                        <input
+                          type="email"
+                          name="userEmail"
+                          className="form-input"
+                          placeholder="moussa@byafrika.com"
+                          defaultValue={editingUser?.email || ''}
+                          required
+                          readOnly={Boolean(editingUser)}
+                          style={editingUser ? { background: '#f1f5f9', cursor: 'not-allowed' } : {}}
+                        />
+                      </div>
+                      <div className="form-group">
+                        <label className="form-label">Rôle attribué *</label>
+                        <select
+                          name="userRole"
+                          className="form-input"
+                          defaultValue={editingUser?.role || 'Gestionnaire de commandes'}
+                          onChange={(e) => handleRolePresetChange(e.target.value)}
+                        >
+                          <option value="Administrateur">Administrateur (Accès complet)</option>
+                          <option value="Gestionnaire de stock">Gestionnaire de stock (Catalogue & Inventaire)</option>
+                          <option value="Gestionnaire de commandes">Gestionnaire de commandes (Expéditions & Statuts)</option>
+                          <option value="Service Client SAV">Service Client SAV (Réclamations & Messages)</option>
+                        </select>
+                      </div>
+
+                      {/* SECTION : PERMISSIONS & ACCÈS LIMITÉS PAR L'ADMINISTRATEUR */}
+                      <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: 14, margin: '12px 0' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                          <label style={{ margin: 0, fontWeight: 700, fontSize: '0.85rem', color: '#1e293b', display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <i className="fa-solid fa-shield-halved" style={{ color: '#c49a26' }} />
+                            Accès limités par l'Admin (Cochez pour autoriser) :
+                          </label>
+                          <span style={{ fontSize: '0.72rem', background: '#e0f2fe', color: '#0369a1', padding: '2px 8px', borderRadius: 10, fontWeight: 700 }}>
+                            Contrôle RBAC
+                          </span>
+                        </div>
+                        <p style={{ fontSize: '0.75rem', color: '#64748b', margin: '0 0 10px 0' }}>
+                          Ce collaborateur verra UNIQUEMENT les rubriques cochées ci-dessous :
+                        </p>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 8 }}>
+                          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.82rem', color: '#334155', cursor: 'pointer', background: '#fff', padding: '8px 10px', borderRadius: 6, border: '1px solid #e2e8f0' }}>
+                            <input
+                              type="checkbox"
+                              checked={rolePermissions.dashboard}
+                              onChange={(e) => setRolePermissions({ ...rolePermissions, dashboard: e.target.checked })}
+                            />
+                            <span><i className="fa-solid fa-chart-line" style={{ marginRight: 4, color: '#3b82f6' }} /> Dashboard & Chiffres</span>
+                          </label>
+
+                          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.82rem', color: '#334155', cursor: 'pointer', background: '#fff', padding: '8px 10px', borderRadius: 6, border: '1px solid #e2e8f0' }}>
+                            <input
+                              type="checkbox"
+                              checked={rolePermissions.products}
+                              onChange={(e) => setRolePermissions({ ...rolePermissions, products: e.target.checked })}
+                            />
+                            <span><i className="fa-solid fa-shirt" style={{ marginRight: 4, color: '#f59e0b' }} /> Catalogue & Stocks</span>
+                          </label>
+
+                          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.82rem', color: '#334155', cursor: 'pointer', background: '#fff', padding: '8px 10px', borderRadius: 6, border: '1px solid #e2e8f0' }}>
+                            <input
+                              type="checkbox"
+                              checked={rolePermissions.orders}
+                              onChange={(e) => setRolePermissions({ ...rolePermissions, orders: e.target.checked })}
+                            />
+                            <span><i className="fa-solid fa-box" style={{ marginRight: 4, color: '#10b981' }} /> Commandes Clients</span>
+                          </label>
+
+                          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.82rem', color: '#334155', cursor: 'pointer', background: '#fff', padding: '8px 10px', borderRadius: 6, border: '1px solid #e2e8f0' }}>
+                            <input
+                              type="checkbox"
+                              checked={rolePermissions.messages}
+                              onChange={(e) => setRolePermissions({ ...rolePermissions, messages: e.target.checked })}
+                            />
+                            <span><i className="fa-solid fa-headset" style={{ marginRight: 4, color: '#8b5cf6' }} /> SAV & Invalidations</span>
+                          </label>
+                        </div>
+                        <p style={{ margin: '8px 0 0 0', fontSize: '0.75rem', color: '#64748b' }}>
+                          <i className="fa-solid fa-shield-halved" style={{ marginRight: 4, color: '#c49a26' }} />
+                          La configuration du site et la gestion des administrateurs restent strictement réservées au Fondateur (admin@byafrika.com).
+                        </p>
+                      </div>
+
+                      {/* Bloc Mot de passe et confirmation */}
+                      <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: 10, padding: 14, margin: '12px 0' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                          <label className="form-label" style={{ margin: 0, fontWeight: 700, fontSize: '0.85rem', color: '#1e293b' }}>
+                            <i className="fa-solid fa-key" style={{ marginRight: 6, color: '#c49a26' }} />
+                            {editingUser ? 'Changer le mot de passe (Optionnel)' : 'Mot de passe de connexion *'}
+                          </label>
+                          <button
+                            type="button"
+                            onClick={handleGenerateStaffPassword}
+                            style={{ background: 'none', border: 'none', color: '#c49a26', fontSize: '0.8rem', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, padding: 0 }}
+                            title="Générer automatiquement un mot de passe sécurisé"
+                          >
+                            <i className="fa-solid fa-wand-magic-sparkles" /> Générer un mot de passe
+                          </button>
+                        </div>
+
+                        <div className="form-group" style={{ marginBottom: 10, position: 'relative' }}>
+                          <input
+                            type={showAddUserPassword ? 'text' : 'password'}
+                            name="userPassword"
+                            value={addUserPassword}
+                            onChange={(e) => setAddUserPassword(e.target.value)}
+                            className="form-input"
+                            placeholder={editingUser ? "Laisser vide pour conserver le mot de passe actuel" : "Au moins 6 caractères"}
+                            minLength={editingUser ? 0 : 6}
+                            required={!editingUser}
+                            style={{ paddingRight: 40 }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowAddUserPassword(!showAddUserPassword)}
+                            style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: '#64748b', cursor: 'pointer' }}
+                            title={showAddUserPassword ? 'Masquer' : 'Afficher'}
+                          >
+                            <i className={`fa-solid ${showAddUserPassword ? 'fa-eye-slash' : 'fa-eye'}`} />
+                          </button>
+                        </div>
+
+                        {(!editingUser || addUserPassword.length > 0) && (
+                          <div className="form-group" style={{ marginBottom: 4 }}>
+                            <label className="form-label" style={{ fontSize: '0.8rem', color: '#64748b', marginBottom: 4 }}>Confirmer le mot de passe *</label>
+                            <input
+                              type={showAddUserPassword ? 'text' : 'password'}
+                              name="userConfirmPassword"
+                              value={addUserConfirmPassword}
+                              onChange={(e) => setAddUserConfirmPassword(e.target.value)}
+                              className="form-input"
+                              placeholder="Répétez le mot de passe"
+                              minLength={6}
+                              required={!editingUser || addUserPassword.length > 0}
+                            />
+                          </div>
+                        )}
+                        <p style={{ margin: '8px 0 0 0', fontSize: '0.75rem', color: '#64748b' }}>
+                          <i className="fa-solid fa-circle-info" style={{ marginRight: 4 }} />
+                          Ce mot de passe permettra à ce rôle de se connecter au site via l'Espace Administrateur ou la page de connexion.
+                        </p>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: 12, marginTop: 18 }}>
+                        <button
+                          type="button"
+                          className="btn btn-outline"
+                          style={{ flex: 1 }}
+                          onClick={() => {
+                            setShowAddUserModal(false);
+                            setEditingUser(null);
+                            setAddUserPassword('');
+                            setAddUserConfirmPassword('');
+                          }}
+                          disabled={addUserLoading}
+                        >
+                          Annuler
+                        </button>
+                        <button type="submit" className="btn btn-primary" style={{ flex: 2 }} disabled={addUserLoading}>
+                          {addUserLoading ? (
+                            <span><i className="fa-solid fa-spinner fa-spin" style={{ marginRight: 6 }} /> Enregistrement...</span>
+                          ) : (
+                            <span>
+                              <i className={`fa-solid ${editingUser ? 'fa-check' : 'fa-user-check'}`} style={{ marginRight: 6 }} />
+                              {editingUser ? 'Enregistrer les modifications' : 'Créer l\'accès & le rôle'}
+                            </span>
+                          )}
+                        </button>
+                      </div>
+                    </form>
+                  </div>
+                </div>
+              )}
+
+              {/* 8. Toast de Notification */}
+              {toastMessage && (
+                <div id="toast" className="toast" style={{ display: 'block' }}>
+                  <span>{toastMessage}</span>
+                </div>
+              )}
+
+              {/* 9. Cookie Consent Banner */}
+              {!cookieConsent && (
+                <div id="cookie-banner" className="cookie-banner" style={{ display: 'block' }}>
+                  <div className="cookie-container">
+                    <div className="cookie-icon">
+                      <i className="fa-solid fa-cookie-bite" />
+                    </div>
+                    <div className="cookie-text">
+                      <h4>Gestion des Cookies & Vie Privée</h4>
+                      <p>
+                        Nous utilisons des cookies essentiels pour enregistrer vos sélections de panier et vous garantir une
+                        expérience d'achat optimale sur <strong>BY_AFRIKA</strong>. Consultez notre{' '}
+                        <a
+                          href="#"
+                          className="cookie-policy-link"
+                          onClick={(e) => { e.preventDefault(); setActivePage('confidentialite'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                          style={{ color: '#dfba5c', textDecoration: 'underline' }}
+                        >
+                          Politique de Confidentialité
+                        </a>.
+                      </p>
+                    </div>
+                    <div className="cookie-actions">
+                      <button
+                        type="button"
+                        id="btn-accept-cookies"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => {
+                          setCookieConsent(true);
+                          localStorage.setItem('byafrika_cookie_consent', 'all');
+                        }}
+                      >
+                        Accepter tout
+                      </button>
+                      <button
+                        type="button"
+                        id="btn-refuse-cookies"
+                        className="btn btn-secondary btn-sm"
+                        onClick={() => {
+                          setCookieConsent(true);
+                          localStorage.setItem('byafrika_cookie_consent', 'essential');
+                        }}
+                      >
+                        Essentiels uniquement
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </>
+          );
 }
