@@ -38,8 +38,6 @@ export default function ByAfrikaPage() {
   const [checkoutPhoneError, setCheckoutPhoneError] = useState('');
   const [checkoutPhoneOperator, setCheckoutPhoneOperator] = useState(null);
   const [confirmedOrder, setConfirmedOrder] = useState(null);
-  const [guestOrderQuery, setGuestOrderQuery] = useState('');
-  const [guestOrderSearched, setGuestOrderSearched] = useState(false);
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authTab, setAuthTab] = useState('login'); // 'login' | 'register'
@@ -2353,9 +2351,11 @@ export default function ByAfrikaPage() {
                   type="button"
                   id="account-btn"
                   className="action-btn-pill"
-                  aria-label="Espace Client & Suivi"
+                  aria-label="Mon compte"
                   onClick={() => {
-                    if (isUserAdmin) {
+                    if (!user) {
+                      setAuthModalOpen(true);
+                    } else if (isUserAdmin) {
                       setActivePage('admin');
                     } else {
                       setActivePage('compte');
@@ -2363,7 +2363,7 @@ export default function ByAfrikaPage() {
                   }}
                 >
                   <i className="fa-solid fa-user" />
-                  <span id="account-btn-label">{user ? user.name : 'Espace Client'}</span>
+                  <span id="account-btn-label">{user ? user.name : 'Se connecter'}</span>
                 </button>
               </div>
             </div>
@@ -2377,8 +2377,8 @@ export default function ByAfrikaPage() {
               <a href="#" onClick={(e) => { e.preventDefault(); setActivePage('hommes'); setMobileMenuOpen(false); }}>Hommes</a>
               <a href="#" onClick={(e) => { e.preventDefault(); setActivePage('femmes'); setMobileMenuOpen(false); }}>Femmes</a>
               <a href="#" onClick={(e) => { e.preventDefault(); setActivePage('apropos'); setMobileMenuOpen(false); }}>À propos</a>
-              <a href="#" onClick={(e) => { e.preventDefault(); if (isUserAdmin) setActivePage('admin'); else setActivePage('compte'); setMobileMenuOpen(false); }}>
-                <i className="fa-solid fa-user" /> {user ? user.name : 'Espace Client & Suivi de commande'}
+              <a href="#" onClick={(e) => { e.preventDefault(); if (!user) setAuthModalOpen(true); else if (isUserAdmin) setActivePage('admin'); else setActivePage('compte'); setMobileMenuOpen(false); }}>
+                <i className="fa-solid fa-user" /> {user ? user.name : 'Mon Compte / Connexion'}
               </a>
                 {user && (
                   <a
@@ -2871,135 +2871,24 @@ export default function ByAfrikaPage() {
             <section id="page-compte" className="page active">
               <div className="container">
                 {!user ? (
-                      <div style={{ maxWidth: 680, margin: '20px auto 40px' }}>
-                        {/* Carte 1 : Suivi de commande SANS COMPTE (Direct & Gratuit) */}
-                        <div style={{ background: '#fff', borderRadius: 16, border: '1px solid var(--border-color)', padding: '32px 28px', marginBottom: 24, boxShadow: '0 4px 20px rgba(0,0,0,0.03)' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16 }}>
-                            <div style={{ width: 48, height: 48, background: 'rgba(223, 186, 92, 0.15)', color: 'var(--color-gold)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.4rem' }}>
-                              <i className="fa-solid fa-truck-fast" />
-                            </div>
-                            <div>
-                              <h2 style={{ fontSize: '1.35rem', margin: '0 0 4px 0' }}>Suivre ma commande en direct</h2>
-                              <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.88rem' }}>
-                                Pas besoin de compte ! Entrez simplement votre numéro de téléphone ou votre N° de commande.
-                              </p>
-                            </div>
-                          </div>
-
-                          <div style={{ display: 'flex', gap: 10, marginTop: 18, flexWrap: 'wrap' }}>
-                            <input
-                              type="text"
-                              className="form-input"
-                              placeholder="Ex : 77 123 45 67 ou CMD-..."
-                              value={guestOrderQuery}
-                              onChange={(e) => {
-                                setGuestOrderQuery(e.target.value);
-                                setGuestOrderSearched(false);
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                  e.preventDefault();
-                                  setGuestOrderSearched(true);
-                                }
-                              }}
-                              style={{ flex: 1, minWidth: 200, padding: '12px 14px' }}
-                            />
-                            <button
-                              type="button"
-                              className="btn btn-primary"
-                              onClick={() => setGuestOrderSearched(true)}
-                              style={{ padding: '12px 22px', fontWeight: 700, borderRadius: 8, display: 'inline-flex', alignItems: 'center', gap: 8 }}
-                            >
-                              <i className="fa-solid fa-magnifying-glass" /> Rechercher
-                            </button>
-                          </div>
-
-                          {/* Résultats de recherche commande invité */}
-                          {guestOrderSearched && (
-                            <div style={{ marginTop: 22, borderTop: '1px solid #eee', paddingTop: 18 }}>
-                              {(() => {
-                                const searchClean = guestOrderQuery.toLowerCase().replace(/[^a-z0-9]/g, '');
-                                const guestResults = searchClean ? orders.filter(o => {
-                                  const oId = (o.id || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-                                  const oPhone = (o.customer?.phone || o.customer_phone || '').replace(/[^0-9]/g, '');
-                                  const oEmail = (o.customer?.email || o.customer_email || '').toLowerCase().trim();
-                                  return (oId && oId.includes(searchClean)) ||
-                                    (oPhone && (oPhone.includes(searchClean) || searchClean.includes(oPhone))) ||
-                                    (oEmail && oEmail.includes(guestOrderQuery.toLowerCase().trim()));
-                                }) : [];
-
-                                if (!searchClean) {
-                                  return <p style={{ color: '#ef4444', fontSize: '0.88rem', margin: 0 }}>Veuillez saisir votre numéro de téléphone ou votre numéro de commande.</p>;
-                                }
-
-                                if (guestResults.length === 0) {
-                                  return (
-                                    <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: 14, color: '#991b1b', fontSize: '0.9rem' }}>
-                                      <i className="fa-solid fa-circle-exclamation" style={{ marginRight: 6 }} />
-                                      Aucune commande trouvée pour <strong>« {guestOrderQuery} »</strong>. Vérifiez votre numéro ou contactez-nous directement sur WhatsApp.
-                                    </div>
-                                  );
-                                }
-
-                                return (
-                                  <div>
-                                    <h3 style={{ fontSize: '1.05rem', marginBottom: 12, color: '#166534' }}>
-                                      <i className="fa-solid fa-circle-check" style={{ marginRight: 6 }} />
-                                      {guestResults.length} commande(s) trouvée(s) :
-                                    </h3>
-                                    <div className="orders-list">
-                                      {guestResults.map(o => (
-                                        <div key={o.id} className="order-card" style={{ background: '#f8fafc', border: '1px solid #cbd5e1', padding: 18, borderRadius: 10, marginBottom: 14 }}>
-                                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 8 }}>
-                                            <div>
-                                              <strong style={{ fontSize: '1rem' }}>N° {o.id}</strong>
-                                              <span className="badge-type" style={{ marginLeft: 10, background: '#dfba5c', color: '#111', fontWeight: 700, padding: '3px 10px', borderRadius: 20 }}>
-                                                {o.status || 'Reçue'}
-                                              </span>
-                                            </div>
-                                            <span style={{ fontSize: '0.85rem', color: '#64748b' }}>
-                                              {new Date(o.createdAt).toLocaleDateString('fr-FR')}
-                                            </span>
-                                          </div>
-                                          <p style={{ margin: '4px 0', fontSize: '0.88rem', color: '#475569' }}>
-                                            <strong>Client :</strong> {o.customer?.name || o.customer_name || 'Client'} ({o.customer?.phone || o.customer_phone || ''})
-                                          </p>
-                                          <p style={{ margin: '4px 0', fontSize: '0.88rem', color: '#475569' }}>
-                                            <strong>Livraison :</strong> {o.deliveryType || o.delivery_type || 'Livraison à domicile'} — {o.customer?.address || o.delivery_address || 'Dakar'}
-                                          </p>
-                                          <p style={{ margin: '8px 0 0', fontWeight: 700, color: '#0f172a', fontSize: '1rem' }}>
-                                            Total à payer : {formatPrice(o.total || o.total_amount || 0)}
-                                          </p>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  </div>
-                                );
-                              })()}
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Carte 2 : Compte Client OPTIONNEL */}
-                        <div style={{ background: '#fafaf9', borderRadius: 16, border: '1px dashed #d6d3d1', padding: '24px 28px', textAlign: 'center' }}>
-                          <span style={{ display: 'inline-block', background: '#e7e5e4', color: '#44403c', fontSize: '0.78rem', fontWeight: 700, padding: '3px 10px', borderRadius: 20, textTransform: 'uppercase', marginBottom: 10, letterSpacing: '0.05em' }}>
-                            Optionnel
-                          </span>
-                          <h3 style={{ fontSize: '1.2rem', margin: '0 0 6px 0' }}>Vous souhaitez créer un compte ?</h3>
-                          <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', margin: '0 auto 18px', maxWidth: 440 }}>
-                            La création de compte est 100 % facultative. Elle vous permet simplement de mémoriser vos adresses pour vos prochaines commandes.
-                          </p>
-                          <button
-                            type="button"
-                            className="btn btn-outline"
-                            onClick={() => setAuthModalOpen(true)}
-                            style={{ padding: '10px 24px', fontSize: '0.92rem', fontWeight: 600, borderRadius: 8, display: 'inline-flex', alignItems: 'center', gap: 8, borderColor: '#a8a29e' }}
-                          >
-                            <i className="fa-solid fa-user-plus" /> Se connecter / Créer un compte (Facultatif)
-                          </button>
-                        </div>
-                      </div>
-                      ) : (
+                  <div style={{ textAlign: 'center', padding: '60px 20px', background: '#fff', borderRadius: 16, border: '1px solid var(--border-color)', maxWidth: 520, margin: '40px auto', boxShadow: '0 10px 30px rgba(0,0,0,0.04)' }}>
+                    <div style={{ width: 68, height: 68, background: 'rgba(223, 186, 92, 0.12)', color: 'var(--color-gold)', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.9rem', margin: '0 auto 20px' }}>
+                      <i className="fa-solid fa-user-lock" />
+                    </div>
+                    <h2 style={{ fontSize: '1.6rem', marginBottom: 12 }}>Mon Espace Personnel</h2>
+                    <p style={{ color: 'var(--text-secondary)', marginBottom: 26, fontSize: '0.95rem', lineHeight: 1.6 }}>
+                      Connectez-vous ou créez votre compte pour suivre vos commandes en temps réel, consulter votre historique et gérer vos informations.
+                    </p>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => setAuthModalOpen(true)}
+                      style={{ padding: '14px 32px', fontSize: '1rem', fontWeight: 700, borderRadius: 8, display: 'inline-flex', alignItems: 'center', gap: 10 }}
+                    >
+                      <i className="fa-solid fa-right-to-bracket" /> Se connecter / Créer un compte
+                    </button>
+                  </div>
+                ) : (
                       <>
                         <div className="compte-header-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, paddingBottom: 16, borderBottom: '1px solid var(--border-color)', flexWrap: 'wrap', gap: 12 }}>
                           <div>
@@ -4323,7 +4212,23 @@ export default function ByAfrikaPage() {
                     <button type="submit" disabled={authLoading} className="btn btn-primary btn-full" style={{ padding: '12px', fontSize: '1rem', marginTop: 4 }}>
                       {authLoading ? <i className="fa-solid fa-spinner fa-spin" /> : <><i className="fa-solid fa-lock" style={{ marginRight: 8 }} /> Déverrouiller l'Espace Admin</>}
                     </button>
+                    <div style={{ textAlign: 'center', marginTop: 4 }}>
+                      <button
+                        type="button"
+                        onClick={() => setShowAdminResetModal(true)}
+                        style={{ background: 'none', border: 'none', color: '#dfba5c', fontSize: '0.86rem', cursor: 'pointer', fontWeight: 600 }}
+                      >
+                        <i className="fa-solid fa-key" style={{ marginRight: 5 }} /> Définir ou réinitialiser le mot de passe
+                      </button>
+                    </div>
                   </form>
+                  <button
+                    type="button"
+                    onClick={() => setActivePage('accueil')}
+                    style={{ marginTop: 20, background: 'none', border: 'none', color: '#6b7280', cursor: 'pointer', fontSize: '0.9rem', textDecoration: 'underline' }}
+                  >
+                    ← Retour à la boutique
+                  </button>
                 </div>
               </div>
       )}
