@@ -1,0 +1,15 @@
+name: Supabase Keep-Alive
+
+on:
+  schedule:
+    - cron: '0 9 */3 * *'
+  workflow_dispatch:
+
+jobs:
+  ping-supabase:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping BY_AFRIKA keep-alive endpoint
+        run: |
+          curl --fail --silent --show-error --max-time 20 "https://by-africa.vercel.app/api/keep-alive"
+          echo ""
