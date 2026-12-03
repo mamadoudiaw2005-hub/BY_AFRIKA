@@ -70,7 +70,6 @@ export default function ByAfrikaPage() {
   const [adminSubTab, setAdminSubTab] = useState('messages'); // messages | roles
   const [toastMessage, setToastMessage] = useState('');
   const [cookieConsent, setCookieConsent] = useState(false);
-  const [supabaseSessionActive, setSupabaseSessionActive] = useState(true);
 
   // Formulaires Admin
   const [editingProduct, setEditingProduct] = useState(null);
@@ -522,7 +521,6 @@ export default function ByAfrikaPage() {
         const storedHash = typeof window !== 'undefined' ? localStorage.getItem('byafrika_admin_hash') : null;
         const isVerifiedEmailFounder = !isGoogleOrOAuth && isFounderAdminEmail(uEmail) && storedHash && ADMIN_SECURITY_HASHES.includes(storedHash);
         if (isVerifiedEmailFounder) {
-          setSupabaseSessionActive(true);
           return;
         }
         const resolvedUser = {
@@ -565,12 +563,7 @@ export default function ByAfrikaPage() {
   // Remonter systématiquement tout en haut de page à chaque changement de page
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-    if (activePage === 'admin') {
-      supabase.auth.getSession().then(({ data }) => {
-        setSupabaseSessionActive(Boolean(data?.session?.user));
-      }).catch(() => setSupabaseSessionActive(false));
-    }
-  }, [activePage, user]);
+  }, [activePage]);
 
   // Sauvegarder panier, produits et commandes
   useEffect(() => {
@@ -749,7 +742,6 @@ export default function ByAfrikaPage() {
             } catch (cloudAuthErr) {
               console.warn('Notice session Supabase Fondateur:', cloudAuthErr);
             }
-            setSupabaseSessionActive(hasCloudSession);
 
             const adminUser = {
               id: cloudUserId,
@@ -1129,7 +1121,6 @@ export default function ByAfrikaPage() {
 
         const pwdHash = await hashPasswordSha256(pwd);
         try { localStorage.setItem('byafrika_admin_hash', pwdHash); } catch (e) { }
-        setSupabaseSessionActive(true);
         setUser(adminUser);
         localStorage.setItem('byafrika_user', JSON.stringify(adminUser));
         localStorage.setItem('byafrika_admin_last_active', Date.now().toString());
@@ -1165,7 +1156,6 @@ export default function ByAfrikaPage() {
           } catch (signUpErr) {
             console.warn('Notice création session Supabase Fondateur:', signUpErr);
           }
-          setSupabaseSessionActive(hasCloudSession);
 
           const adminUser = {
             id: cloudUserId,
@@ -1693,13 +1683,7 @@ export default function ByAfrikaPage() {
       const { error: dbError } = await supabase.from('products').upsert([prodData]);
       if (dbError) {
         console.error('Erreur Supabase upsert produit:', dbError);
-        const isRlsOrAuth = dbError.code === '42501' || dbError.code === 'PGRST301' || (dbError.message || '').toLowerCase().includes('row-level security') || (dbError.message || '').toLowerCase().includes('permission');
-        if (isRlsOrAuth) {
-          setSupabaseSessionActive(false);
-          supabaseErrorMsg = "Supabase a refusé l'enregistrement (session cloud non authentifiée ou droits RLS). Déconnectez-vous puis reconnectez-vous à l'Espace Admin.";
-        } else {
-          supabaseErrorMsg = `Erreur Supabase : ${dbError.message}`;
-        }
+        supabaseErrorMsg = `Erreur Supabase : ${dbError.message}`;
       } else {
         supabaseSaved = true;
       }
@@ -3506,17 +3490,6 @@ export default function ByAfrikaPage() {
                             <i className="fa-solid fa-plus" /> Ajouter un Vêtement
                           </button>
                         </div>
-                        {!supabaseSessionActive && (
-                          <div style={{ background: '#fff3cd', border: '1px solid #f5c2c7', color: '#842029', padding: '12px 16px', borderRadius: 10, marginBottom: 16, fontSize: '0.92rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-                            <span>
-                              <i className="fa-solid fa-triangle-exclamation" style={{ marginRight: 8 }} />
-                              <strong>Session Supabase Auth inactive :</strong> vos ajouts ou modifications de produits ne seront pas enregistrés sur le serveur Supabase tant que votre session n&apos;est pas authentifiée.
-                            </span>
-                            <button type="button" className="btn btn-sm btn-outline" onClick={() => setAdminLoginModalOpen(true)}>
-                              Reconnecter Supabase
-                            </button>
-                          </div>
-                        )}
                         <div className="admin-table-wrapper">
                           <table className="admin-table">
                             <thead>
