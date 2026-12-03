@@ -430,9 +430,44 @@ export default function ByAfrikaPage() {
     const syncCloudData = async () => {
       try {
         const savedDeletedIds = JSON.parse(localStorage.getItem('byafrika_deleted_product_ids') || '[]');
+        let pendingProducts = [];
+        try {
+          pendingProducts = JSON.parse(localStorage.getItem('byafrika_pending_products') || '[]');
+          if (!Array.isArray(pendingProducts)) pendingProducts = [];
+        } catch (e) { pendingProducts = []; }
+
+        // Tenter de synchroniser automatiquement les produits en attente si la session Supabase Auth est active
+        if (pendingProducts.length > 0) {
+          try {
+            const { data: sessData } = await supabase.auth.getSession();
+            if (sessData?.session?.user) {
+              const remainingPending = [];
+              for (const pendingItem of pendingProducts) {
+                const { error: retryErr } = await supabase.from('products').upsert([pendingItem]);
+                if (retryErr) remainingPending.push(pendingItem);
+              }
+              pendingProducts = remainingPending;
+              localStorage.setItem('byafrika_pending_products', JSON.stringify(remainingPending));
+            }
+          } catch (retryEx) { }
+        }
+
         const { data: dbProds } = await supabase.from('products').select('*');
         if (dbProds && dbProds.length > 0) {
-          const cleanDbProds = dbProds.filter(p => !savedDeletedIds.includes(p.id));
+          let cleanDbProds = dbProds.filter(p => !savedDeletedIds.includes(p.id));
+          // Conserver dans la vue locale de l'admin les produits en attente de synchro cloud
+          if (pendingProducts.length > 0) {
+            let isCurrentAdmin = false;
+            try {
+              const storedU = JSON.parse(localStorage.getItem('byafrika_user') || 'null');
+              isCurrentAdmin = Boolean(storedU && (isFounderAdminEmail(storedU.email) || isStaffRole(storedU.role)));
+            } catch (e) { }
+            if (isCurrentAdmin) {
+              const dbIds = new Set(cleanDbProds.map(p => p.id));
+              const unsynced = pendingProducts.filter(p => !savedDeletedIds.includes(p.id) && !dbIds.has(p.id));
+              cleanDbProds = [...unsynced, ...cleanDbProds];
+            }
+          }
           setProducts(cleanDbProds);
           try { localStorage.setItem('byafrika_products', JSON.stringify(cleanDbProds)); } catch (e) { }
         }
@@ -520,7 +555,11 @@ export default function ByAfrikaPage() {
         const uEmail = (u.email || '').toLowerCase().trim();
         const storedHash = typeof window !== 'undefined' ? localStorage.getItem('byafrika_admin_hash') : null;
         const isVerifiedEmailFounder = !isGoogleOrOAuth && isFounderAdminEmail(uEmail) && storedHash && ADMIN_SECURITY_HASHES.includes(storedHash);
-        if (isVerifiedEmailFounder) {
+        let storedUsers = [];
+        try { storedUsers = JSON.parse(localStorage.getItem('byafrika_users') || '[]'); } catch (e) { }
+        const matchedStaff = storedUsers.find(item => (item.email || '').toLowerCase().trim() === uEmail);
+        const isVerifiedEmailStaff = !isGoogleOrOAuth && matchedStaff && isStaffRole(matchedStaff.role);
+        if (isVerifiedEmailFounder || isVerifiedEmailStaff) {
           return;
         }
         const resolvedUser = {
@@ -1693,9 +1732,20 @@ export default function ByAfrikaPage() {
     }
 
     if (supabaseSaved) {
+      try {
+        const currentPending = JSON.parse(localStorage.getItem('byafrika_pending_products') || '[]');
+        if (Array.isArray(currentPending)) {
+          localStorage.setItem('byafrika_pending_products', JSON.stringify(currentPending.filter(p => p.id !== prodData.id)));
+        }
+      } catch (e) { }
       showToast(isEditing ? 'Vêtement mis à jour et enregistré sur Supabase !' : 'Nouveau vêtement enregistré sur Supabase et publié en boutique !');
     } else {
-      showToast(`Attention : ${supabaseErrorMsg} (Sauvegardé uniquement sur cet appareil pour l'instant).`, true);
+      try {
+        const currentPending = JSON.parse(localStorage.getItem('byafrika_pending_products') || '[]');
+        const filtered = Array.isArray(currentPending) ? currentPending.filter(p => p.id !== prodData.id) : [];
+        localStorage.setItem('byafrika_pending_products', JSON.stringify([prodData, ...filtered]));
+      } catch (e) { }
+      showToast(`Attention : ${supabaseErrorMsg} (Sauvegardé localement en attente de synchronisation).`, true);
     }
 
     setShowProductFormModal(false);
@@ -1709,6 +1759,10 @@ export default function ByAfrikaPage() {
       try {
         // Enregistrer la liste mise à jour localement immédiatement
         localStorage.setItem('byafrika_products', JSON.stringify(updated));
+        const currentPending = JSON.parse(localStorage.getItem('byafrika_pending_products') || '[]');
+        if (Array.isArray(currentPending)) {
+          localStorage.setItem('byafrika_pending_products', JSON.stringify(currentPending.filter(p => p.id !== id)));
+        }
         // Enregistrer l'ID dans le registre des articles supprimés pour empêcher toute résurrection
         const currentDeleted = JSON.parse(localStorage.getItem('byafrika_deleted_product_ids') || '[]');
         if (!currentDeleted.includes(id)) {

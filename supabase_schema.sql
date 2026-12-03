@@ -111,6 +111,54 @@ ALTER TABLE users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE site_config ENABLE ROW LEVEL SECURITY;
 
+-- Fonctions utilitaires sécurisées (SECURITY DEFINER sans récursion RLS)
+CREATE OR REPLACE FUNCTION public.is_byafrika_admin()
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+    SELECT
+        auth.role() = 'authenticated' AND (
+            lower(coalesce(auth.jwt() ->> 'email', '')) IN (
+                'admin@byafrika.com', 'admin@byafrica.com',
+                'adama@byafrika.com', 'adama@byafrica.com',
+                'adamadioume@byafrika.com', 'adamadioume@byafrica.com'
+            )
+            OR lower(coalesce(auth.jwt() -> 'user_metadata' ->> 'role', '')) IN ('admin', 'fondateur', 'administrateur')
+            OR lower(coalesce(auth.jwt() -> 'app_metadata' ->> 'role', '')) IN ('admin', 'fondateur', 'administrateur')
+            OR EXISTS (
+                SELECT 1
+                FROM public.users u
+                WHERE lower(u.email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+                  AND lower(coalesce(u.role, '')) IN ('fondateur', 'admin', 'administrateur')
+            )
+        );
+$$;
+
+CREATE OR REPLACE FUNCTION public.has_byafrika_permission(perm_key TEXT)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+    SELECT
+        public.is_byafrika_admin()
+        OR (
+            auth.role() = 'authenticated' AND EXISTS (
+                SELECT 1
+                FROM public.users u
+                WHERE lower(u.email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+                  AND (
+                      lower(coalesce(u.role, '')) IN ('fondateur', 'admin', 'administrateur')
+                      OR coalesce((u.permissions ->> perm_key)::boolean, false) = true
+                  )
+            )
+        );
+$$;
+
 -- ------------------------------------------------------------------------------
 -- A. SÉCURITÉ DU CATALOGUE (products)
 -- ------------------------------------------------------------------------------
@@ -121,24 +169,12 @@ CREATE POLICY "products_public_read" ON products
     FOR SELECT 
     USING (true);
 
--- 2. Seul l'administrateur authentifié peut ajouter, modifier ou supprimer un article
+-- 2. Seul l'administrateur authentifié (ou gestionnaire autorisé) peut ajouter, modifier ou supprimer un article
 DROP POLICY IF EXISTS "products_admin_write" ON products;
 CREATE POLICY "products_admin_write" ON products 
     FOR ALL 
-    USING (
-        auth.role() = 'authenticated' AND (
-            (auth.jwt() ->> 'email') IN ('admin@byafrika.com', 'admin@byafrica.com', 'adama@byafrika.com', 'adama@byafrica.com', 'adamadioume@byafrika.com', 'adamadioume@byafrica.com')
-            OR (auth.jwt() -> 'user_metadata' ->> 'role') IN ('admin', 'Fondateur')
-            OR (auth.jwt() -> 'app_metadata' ->> 'role') IN ('admin', 'Fondateur')
-        )
-    )
-    WITH CHECK (
-        auth.role() = 'authenticated' AND (
-            (auth.jwt() ->> 'email') IN ('admin@byafrika.com', 'admin@byafrica.com', 'adama@byafrika.com', 'adama@byafrica.com', 'adamadioume@byafrika.com', 'adamadioume@byafrica.com')
-            OR (auth.jwt() -> 'user_metadata' ->> 'role') IN ('admin', 'Fondateur')
-            OR (auth.jwt() -> 'app_metadata' ->> 'role') IN ('admin', 'Fondateur')
-        )
-    );
+    USING (public.has_byafrika_permission('products'))
+    WITH CHECK (public.has_byafrika_permission('products'));
 
 -- ------------------------------------------------------------------------------
 -- B. SÉCURITÉ DES COMMANDES (orders)
@@ -150,17 +186,12 @@ CREATE POLICY "orders_public_insert" ON orders
     FOR INSERT 
     WITH CHECK (true);
 
--- 2. Les administrateurs peuvent voir, modifier le statut et gérer toutes les commandes
+-- 2. Les administrateurs et gestionnaires de commandes peuvent voir et gérer les commandes
 DROP POLICY IF EXISTS "orders_admin_all" ON orders;
 CREATE POLICY "orders_admin_all" ON orders 
     FOR ALL 
-    USING (
-        auth.role() = 'authenticated' AND (
-            (auth.jwt() ->> 'email') IN ('admin@byafrika.com', 'admin@byafrica.com', 'adama@byafrika.com', 'adama@byafrica.com', 'adamadioume@byafrika.com', 'adamadioume@byafrica.com')
-            OR (auth.jwt() -> 'user_metadata' ->> 'role') IN ('admin', 'Fondateur')
-            OR (auth.jwt() -> 'app_metadata' ->> 'role') IN ('admin', 'Fondateur')
-        )
-    );
+    USING (public.has_byafrika_permission('orders'))
+    WITH CHECK (public.has_byafrika_permission('orders'));
 
 -- 3. Un client connecté ne peut consulter QUE ses propres commandes
 DROP POLICY IF EXISTS "orders_client_read" ON orders;
@@ -188,20 +219,8 @@ CREATE POLICY "messages_public_insert" ON messages
 
 CREATE POLICY "messages_admin_all" ON messages 
     FOR ALL 
-    USING (
-        auth.role() = 'authenticated' AND (
-            (auth.jwt() ->> 'email') IN ('admin@byafrika.com', 'admin@byafrica.com', 'adama@byafrika.com', 'adama@byafrica.com', 'adamadioume@byafrika.com', 'adamadioume@byafrica.com')
-            OR (auth.jwt() -> 'user_metadata' ->> 'role') IN ('admin', 'Fondateur')
-            OR (auth.jwt() -> 'app_metadata' ->> 'role') IN ('admin', 'Fondateur')
-        )
-    )
-    WITH CHECK (
-        auth.role() = 'authenticated' AND (
-            (auth.jwt() ->> 'email') IN ('admin@byafrika.com', 'admin@byafrica.com', 'adama@byafrika.com', 'adama@byafrica.com', 'adamadioume@byafrika.com', 'adamadioume@byafrica.com')
-            OR (auth.jwt() -> 'user_metadata' ->> 'role') IN ('admin', 'Fondateur')
-            OR (auth.jwt() -> 'app_metadata' ->> 'role') IN ('admin', 'Fondateur')
-        )
-    );
+    USING (public.has_byafrika_permission('messages'))
+    WITH CHECK (public.has_byafrika_permission('messages'));
 
 -- ------------------------------------------------------------------------------
 -- D. SÉCURITÉ DE LA CONFIGURATION (site_config)
@@ -217,20 +236,8 @@ CREATE POLICY "site_config_public_read" ON site_config
 DROP POLICY IF EXISTS "site_config_admin_write" ON site_config;
 CREATE POLICY "site_config_admin_write" ON site_config 
     FOR ALL 
-    USING (
-        auth.role() = 'authenticated' AND (
-            (auth.jwt() ->> 'email') IN ('admin@byafrika.com', 'admin@byafrica.com', 'adama@byafrika.com', 'adama@byafrica.com', 'adamadioume@byafrika.com', 'adamadioume@byafrica.com')
-            OR (auth.jwt() -> 'user_metadata' ->> 'role') IN ('admin', 'Fondateur')
-            OR (auth.jwt() -> 'app_metadata' ->> 'role') IN ('admin', 'Fondateur')
-        )
-    )
-    WITH CHECK (
-        auth.role() = 'authenticated' AND (
-            (auth.jwt() ->> 'email') IN ('admin@byafrika.com', 'admin@byafrica.com', 'adama@byafrika.com', 'adama@byafrica.com', 'adamadioume@byafrika.com', 'adamadioume@byafrica.com')
-            OR (auth.jwt() -> 'user_metadata' ->> 'role') IN ('admin', 'Fondateur')
-            OR (auth.jwt() -> 'app_metadata' ->> 'role') IN ('admin', 'Fondateur')
-        )
-    );
+    USING (public.has_byafrika_permission('config'))
+    WITH CHECK (public.has_byafrika_permission('config'));
 
 -- ------------------------------------------------------------------------------
 -- E. SÉCURITÉ DES COMPTES UTILISATEURS (users)
@@ -245,32 +252,20 @@ CREATE POLICY "users_self_read_write" ON users
     USING (
         auth.role() = 'authenticated' AND (
             auth.uid()::text = id
-            OR (auth.jwt() ->> 'email') = email
+            OR lower(auth.jwt() ->> 'email') = lower(email)
         )
     )
     WITH CHECK (
         auth.role() = 'authenticated' AND (
             auth.uid()::text = id
-            OR (auth.jwt() ->> 'email') = email
+            OR lower(auth.jwt() ->> 'email') = lower(email)
         )
     );
 
 CREATE POLICY "users_admin_all" ON users 
     FOR ALL 
-    USING (
-        auth.role() = 'authenticated' AND (
-            (auth.jwt() ->> 'email') IN ('admin@byafrika.com', 'admin@byafrica.com', 'adama@byafrika.com', 'adama@byafrica.com', 'adamadioume@byafrika.com', 'adamadioume@byafrica.com')
-            OR (auth.jwt() -> 'user_metadata' ->> 'role') IN ('admin', 'Fondateur')
-            OR (auth.jwt() -> 'app_metadata' ->> 'role') IN ('admin', 'Fondateur')
-        )
-    )
-    WITH CHECK (
-        auth.role() = 'authenticated' AND (
-            (auth.jwt() ->> 'email') IN ('admin@byafrika.com', 'admin@byafrica.com', 'adama@byafrika.com', 'adama@byafrica.com', 'adamadioume@byafrika.com', 'adamadioume@byafrica.com')
-            OR (auth.jwt() -> 'user_metadata' ->> 'role') IN ('admin', 'Fondateur')
-            OR (auth.jwt() -> 'app_metadata' ->> 'role') IN ('admin', 'Fondateur')
-        )
-    );
+    USING (public.is_byafrika_admin())
+    WITH CHECK (public.is_byafrika_admin());
 
 -- ==============================================================================
 -- INDEX D'OPTIMISATION DE PERFORMANCE
