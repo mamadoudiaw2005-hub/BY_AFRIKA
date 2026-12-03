@@ -2176,9 +2176,8 @@ textarea.form-input {
   color: var(--text-primary);
 }
 
-#modal-confirmation .btn {
-  width: 100%;
-  margin-top: 12px;
+#modal-confirmation .receipt-actions-row .btn {
+  margin-top: 0;
 }
 
 /* Close buttons inside modals */
@@ -4548,6 +4547,12 @@ section[id^="page-"] {
    ═══════════════════════════════════════════════════════ */
 @media print {
 
+  #client-view,
+  #admin-view,
+  #admin-gate-screen,
+  #modal-overlay,
+  #toast,
+  #cookie-banner,
   .site-header,
   .site-footer,
   .hamburger,
@@ -4556,13 +4561,38 @@ section[id^="page-"] {
   .nav-actions,
   .hero-buttons,
   .filters-bar,
+  .no-print,
+  .modal-close,
   .btn {
     display: none !important;
   }
 
   body {
-    background-color: #fff;
-    color: #000;
+    background-color: #fff !important;
+    color: #000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  #modal-confirmation.receipt-printable-area {
+    position: static !important;
+    top: auto !important;
+    left: auto !important;
+    transform: none !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #fff !important;
+  }
+
+  #modal-confirmation .receipt-sheet {
+    border: 1px solid #d1d5db !important;
+    box-shadow: none !important;
   }
 
   .product-card {

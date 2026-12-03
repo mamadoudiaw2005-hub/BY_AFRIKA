@@ -5,6 +5,48 @@ import { supabase } from '../lib/supabase';
 import { DEFAULT_CONFIG, DEFAULT_PRODUCTS, DEMO_ADMINS } from '../lib/initialData';
 import { validateSenegalPhone } from '../lib/phoneValidation';
 
+const escapeHtml = (str) =>
+  String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+const normalizeOrderRecord = (o) => {
+  if (!o || typeof o !== 'object') return null;
+  const rawItems = Array.isArray(o.items) ? o.items : [];
+  const computedSubtotal = rawItems.reduce(
+    (sum, item) => sum + (Number(item?.price) || 0) * (Number(item?.qty) || 1),
+    0
+  );
+  const totalVal = Number(o.total) || Number(o.total_amount) || computedSubtotal;
+  const deliveryFeeVal = o.deliveryFee !== undefined
+    ? Number(o.deliveryFee) || 0
+    : (o.delivery_fee !== undefined ? Number(o.delivery_fee) || 0 : Math.max(0, totalVal - computedSubtotal));
+  const subtotalVal = Number(o.subtotal) || computedSubtotal || Math.max(0, totalVal - deliveryFeeVal);
+
+  return {
+    ...o,
+    id: o.id || `CMD-${Date.now()}`,
+    customer: {
+      name: o.customer?.name || o.customer_name || 'Client',
+      phone: o.customer?.phone || o.customer_phone || '',
+      email: o.customer?.email || o.customer_email || '',
+      address: o.customer?.address || o.delivery_address || 'Dakar',
+      notes: o.customer?.notes || ''
+    },
+    deliveryType: o.deliveryType || o.delivery_type || 'Livraison à domicile',
+    deliveryFee: deliveryFeeVal,
+    items: rawItems,
+    subtotal: subtotalVal,
+    total: totalVal,
+    status: o.status || 'Reçue',
+    paymentMethod: o.paymentMethod || o.payment_method || 'Paiement à la livraison (Arriver Payer)',
+    createdAt: o.createdAt || o.created_at || new Date().toISOString()
+  };
+};
+
 export default function ByAfrikaPage() {
   // ── ÉTATS PRINCIPAUX ──
   const [activePage, setActivePage] = useState('accueil'); // accueil, boutique, hommes, femmes, apropos, contact, compte, admin
@@ -409,7 +451,9 @@ export default function ByAfrikaPage() {
       }
 
       const savedOrders = safeJsonParse(localStorage.getItem('byafrika_orders'), null);
-      if (savedOrders && Array.isArray(savedOrders)) setOrders(savedOrders);
+      if (savedOrders && Array.isArray(savedOrders)) {
+        setOrders(savedOrders.map(normalizeOrderRecord).filter(Boolean));
+      }
 
       const savedUsers = safeJsonParse(localStorage.getItem('byafrika_users'), null);
       if (savedUsers && Array.isArray(savedUsers)) setUsersList(savedUsers);
@@ -473,7 +517,7 @@ export default function ByAfrikaPage() {
         }
 
         const { data: dbOrders } = await supabase.from('orders').select('*').order('created_at', { ascending: false });
-        if (dbOrders && dbOrders.length > 0) setOrders(dbOrders);
+        if (dbOrders && dbOrders.length > 0) setOrders(dbOrders.map(normalizeOrderRecord).filter(Boolean));
 
         const { data: dbUsers } = await supabase.from('users').select('*');
         if (dbUsers && dbUsers.length > 0) setUsersList(dbUsers);
@@ -1411,6 +1455,119 @@ export default function ByAfrikaPage() {
     return `https://wa.me/${phoneNum}?text=${encodeURIComponent(msg)}`;
   };
 
+  // ── TÉLÉCHARGEMENT DU REÇU OFFICIEL DE COMMANDE ──
+  const handleDownloadReceipt = (rawOrder) => {
+    const order = normalizeOrderRecord(rawOrder);
+    if (!order || typeof document === 'undefined') return;
+    const dateFormatted = new Date(order.createdAt).toLocaleString('fr-FR', {
+      dateStyle: 'medium',
+      timeStyle: 'short'
+    });
+    const rowsHtml = (order.items || []).map(item => {
+      const qty = Number(item.qty) || 1;
+      const unitPrice = Number(item.price) || 0;
+      return `
+        <tr>
+          <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;">
+            <strong>${escapeHtml(item.name || 'Article BY_AFRIKA')}</strong><br/>
+            <span style="font-size:12px;color:#6b7280;">Taille: ${escapeHtml(item.size || 'M')} • Couleur: ${escapeHtml(item.color || 'Noir')}</span>
+          </td>
+          <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;text-align:center;">${qty}</td>
+          <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;text-align:right;">${escapeHtml(formatPrice(unitPrice))}</td>
+          <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;text-align:right;font-weight:700;">${escapeHtml(formatPrice(unitPrice * qty))}</td>
+        </tr>`;
+    }).join('');
+
+    const html = `<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Reçu ${escapeHtml(order.id)} - BY_AFRIKA</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background:#f5f5f4; color:#111827; margin:0; padding:24px; }
+  .sheet { max-width:680px; margin:0 auto; background:#ffffff; border:1px solid #e5e7eb; border-radius:12px; padding:32px; box-shadow:0 6px 24px rgba(0,0,0,0.06); }
+  .head { display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid #dfba5c; padding-bottom:18px; margin-bottom:20px; gap:16px; flex-wrap:wrap; }
+  .brand h1 { margin:0; font-size:24px; letter-spacing:2px; color:#111; }
+  .brand p { margin:4px 0 0; font-size:12px; color:#6b7280; }
+  .meta { text-align:right; font-size:13px; }
+  .badge { display:inline-block; background:#fef3c7; color:#92400e; padding:4px 10px; border-radius:20px; font-weight:700; font-size:12px; margin-top:6px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; background:#f9fafb; border:1px solid #e5e7eb; border-radius:8px; padding:16px; margin-bottom:20px; font-size:13px; }
+  .grid p { margin:4px 0; }
+  table { width:100%; border-collapse:collapse; font-size:14px; margin-bottom:18px; }
+  th { text-align:left; padding:10px 8px; background:#111827; color:#dfba5c; font-size:12px; text-transform:uppercase; }
+  .totals { max-width:320px; margin-left:auto; font-size:14px; }
+  .totals-row { display:flex; justify-content:space-between; padding:6px 0; }
+  .totals-final { border-top:2px solid #111; margin-top:8px; padding-top:10px; font-size:17px; font-weight:800; color:#b45309; }
+  .footer { margin-top:28px; padding-top:14px; border-top:1px dashed #d1d5db; text-align:center; font-size:12px; color:#6b7280; }
+  @media print { body { background:#fff; padding:0; } .sheet { box-shadow:none; border:none; } .no-print { display:none; } }
+</style>
+</head>
+<body>
+  <div class="sheet">
+    <div class="head">
+      <div class="brand">
+        <h1>BY_AFRIKA</h1>
+        <p>${escapeHtml(config.tagline || "L'ÉLÉGANCE AFRICAINE")}</p>
+        <p>${escapeHtml(config.address || 'Dakar, Sénégal')} • ${escapeHtml(config.phone || '')}</p>
+      </div>
+      <div class="meta">
+        <div><strong>REÇU DE COMMANDE</strong></div>
+        <div><strong>N° :</strong> ${escapeHtml(order.id)}</div>
+        <div><strong>Date :</strong> ${escapeHtml(dateFormatted)}</div>
+        <span class="badge">${escapeHtml(order.status)}</span>
+      </div>
+    </div>
+    <div class="grid">
+      <div>
+        <p><strong>Client :</strong> ${escapeHtml(order.customer.name)}</p>
+        <p><strong>Téléphone :</strong> ${escapeHtml(order.customer.phone)}</p>
+        ${order.customer.email ? `<p><strong>Email :</strong> ${escapeHtml(order.customer.email)}</p>` : ''}
+      </div>
+      <div>
+        <p><strong>Mode :</strong> ${escapeHtml(order.deliveryType)}</p>
+        <p><strong>Adresse :</strong> ${escapeHtml(order.customer.address)}</p>
+        <p><strong>Paiement :</strong> ${escapeHtml(order.paymentMethod)}</p>
+      </div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Article</th>
+          <th style="text-align:center;">Qté</th>
+          <th style="text-align:right;">Prix Unit.</th>
+          <th style="text-align:right;">Total</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml || '<tr><td colspan="4" style="padding:12px;text-align:center;color:#6b7280;">Détails non disponibles</td></tr>'}</tbody>
+    </table>
+    <div class="totals">
+      <div class="totals-row"><span>Sous-total articles</span><span>${escapeHtml(formatPrice(order.subtotal))}</span></div>
+      <div class="totals-row"><span>Frais de livraison</span><span>${order.deliveryFee === 0 ? 'Gratuit (0 FCFA)' : escapeHtml(formatPrice(order.deliveryFee))}</span></div>
+      <div class="totals-row totals-final"><span>TOTAL À PAYER</span><span>${escapeHtml(formatPrice(order.total))}</span></div>
+    </div>
+    <div class="footer">
+      Merci pour votre confiance en <strong>BY_AFRIKA</strong> • Reçu généré officiellement.
+      <div class="no-print" style="margin-top:12px;">
+        <button onclick="window.print()" style="padding:8px 18px;background:#111;color:#dfba5c;border:none;border-radius:6px;font-weight:700;cursor:pointer;">Imprimer / Enregistrer en PDF</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
+
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Recu_${order.id}.html`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(`Reçu ${order.id} téléchargé !`);
+  };
+
   // ── PASSATION DE COMMANDE (ARRIVER PAYER & VALIDATION WHATSAPP) ──
   // Gestion et formatage interactif du téléphone sénégalais au checkout
   const handlePhoneInputChange = (val) => {
@@ -1518,12 +1675,16 @@ export default function ByAfrikaPage() {
     try {
       await supabase.from('orders').insert([{
         id: newOrder.id,
+        customer: newOrder.customer,
         customer_name: newOrder.customer.name,
         customer_phone: newOrder.customer.phone,
         customer_email: newOrder.customer.email,
         delivery_address: newOrder.customer.address,
         delivery_type: newOrder.deliveryType,
+        delivery_fee: newOrder.deliveryFee,
+        total: newOrder.total,
         total_amount: newOrder.total,
+        payment_method: newOrder.paymentMethod,
         status: newOrder.status,
         items: newOrder.items
       }]);
@@ -3136,23 +3297,45 @@ export default function ByAfrikaPage() {
                                             <strong>N° {o.id}</strong>
                                             <span className="badge-type" style={{ marginLeft: 10 }}>{o.status}</span>
                                           </div>
-                                          <button
-                                            type="button"
-                                            onClick={() => handleDeleteSingleOrder(o.id)}
-                                            style={{
-                                              background: 'transparent',
-                                              border: 'none',
-                                              color: '#ef4444',
-                                              fontSize: '0.82rem',
-                                              cursor: 'pointer',
-                                              display: 'inline-flex',
-                                              alignItems: 'center',
-                                              gap: 4
-                                            }}
-                                            title="Supprimer cette commande"
-                                          >
-                                            <i className="fa-solid fa-trash-can" /> Supprimer
-                                          </button>
+                                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                            <button
+                                              type="button"
+                                              onClick={() => setConfirmedOrder(normalizeOrderRecord(o))}
+                                              style={{
+                                                background: '#f8fafc',
+                                                border: '1px solid #cbd5e1',
+                                                color: '#111827',
+                                                fontSize: '0.8rem',
+                                                fontWeight: 600,
+                                                padding: '4px 10px',
+                                                borderRadius: 6,
+                                                cursor: 'pointer',
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                gap: 5
+                                              }}
+                                              title="Voir / Télécharger le reçu"
+                                            >
+                                              <i className="fa-solid fa-receipt" style={{ color: '#c49a26' }} /> Reçu
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() => handleDeleteSingleOrder(o.id)}
+                                              style={{
+                                                background: 'transparent',
+                                                border: 'none',
+                                                color: '#ef4444',
+                                                fontSize: '0.82rem',
+                                                cursor: 'pointer',
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                gap: 4
+                                              }}
+                                              title="Supprimer cette commande"
+                                            >
+                                              <i className="fa-solid fa-trash-can" /> Supprimer
+                                            </button>
+                                          </div>
                                         </div>
                                         <p style={{ fontSize: '0.88rem', color: '#666' }}>Date : {new Date(o.createdAt).toLocaleDateString('fr-FR')}</p>
                                         <p style={{ fontSize: '0.88rem', color: '#666' }}>Mode : {o.deliveryType}</p>
@@ -3705,6 +3888,15 @@ export default function ByAfrikaPage() {
                                       </select>
                                     </td>
                                     <td data-label="Actions">
+                                      <button
+                                        type="button"
+                                        className="btn btn-sm btn-outline"
+                                        style={{ marginRight: 6 }}
+                                        onClick={() => setConfirmedOrder(normalizeOrderRecord(o))}
+                                        title="Voir, imprimer ou télécharger le reçu"
+                                      >
+                                        <i className="fa-solid fa-receipt" /> Reçu
+                                      </button>
                                       {(o.status === 'Annulée' || o.status === 'Invalidée') && (
                                         <button
                                           type="button"
@@ -4749,32 +4941,132 @@ export default function ByAfrikaPage() {
                 </div>
               )}
 
-              {/* 5. Modal Reçu / Confirmation */}
-              {confirmedOrder && (
-                <div id="modal-confirmation" className="modal" style={{ display: 'block' }}>
-                  <div className="modal-content">
-                    <div className="confirmation-icon" style={{ textAlign: 'center', color: '#10b981', fontSize: '3rem', marginBottom: 12 }}>
+              {/* 5. Modal Reçu Officiel / Confirmation */}
+              {confirmedOrder && (() => {
+                const receipt = normalizeOrderRecord(confirmedOrder);
+                const receiptItems = Array.isArray(receipt?.items) ? receipt.items : [];
+                const receiptDate = receipt?.createdAt
+                  ? new Date(receipt.createdAt).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })
+                  : new Date().toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
+                return (
+                <div id="modal-confirmation" className="modal receipt-printable-area" style={{ display: 'block' }}>
+                  <div className="modal-content" style={{ position: 'relative' }}>
+                    <button
+                      type="button"
+                      className="modal-close no-print"
+                      onClick={() => setConfirmedOrder(null)}
+                      aria-label="Fermer le reçu"
+                    >
+                      <i className="fa-solid fa-xmark" />
+                    </button>
+
+                    <div className="confirmation-icon no-print" style={{ textAlign: 'center', color: '#10b981', fontSize: '2.6rem', marginBottom: 8 }}>
                       <i className="fa-solid fa-circle-check" />
                     </div>
-                    <h2 style={{ textAlign: 'center' }}>Commande Enregistrée !</h2>
-                    <p style={{ textAlign: 'center', color: 'var(--text-secondary)' }}>
-                      Merci pour votre confiance. Notre équipe va préparer votre colis immédiatement.
+                    <h2 className="no-print" style={{ textAlign: 'center', marginBottom: 4 }}>Commande Enregistrée !</h2>
+                    <p className="no-print" style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: 16 }}>
+                      Merci pour votre confiance. Voici votre reçu officiel BY_AFRIKA.
                     </p>
-                    <div style={{ background: '#f8f8f8', padding: 16, borderRadius: 8, margin: '16px 0' }}>
-                      <p><strong>N° de Commande :</strong> {confirmedOrder.id}</p>
-                      <p><strong>Client :</strong> {confirmedOrder.customer?.name} ({confirmedOrder.customer?.phone})</p>
-                      <p><strong>Mode :</strong> {confirmedOrder.deliveryType}</p>
-                      <p><strong>Total à payer :</strong> <strong style={{ color: '#c49a26' }}>{formatPrice(confirmedOrder.total)}</strong></p>
+
+                    {/* Feuille de reçu officielle (écran + impression) */}
+                    <div className="receipt-sheet" style={{ background: '#ffffff', border: '1px solid #e5e7eb', borderRadius: 12, padding: '20px', margin: '12px 0' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '2px solid #dfba5c', paddingBottom: 12, marginBottom: 14, gap: 12, flexWrap: 'wrap' }}>
+                        <div>
+                          <div style={{ fontWeight: 800, fontSize: '1.15rem', letterSpacing: '0.08em', color: '#111' }}>BY_AFRIKA</div>
+                          <div style={{ fontSize: '0.75rem', color: '#6b7280' }}>{config.tagline || "L'ÉLÉGANCE AFRICAINE"}</div>
+                          <div style={{ fontSize: '0.75rem', color: '#6b7280' }}>{config.address || 'Dakar, Sénégal'} • {config.phone || ''}</div>
+                        </div>
+                        <div style={{ textAlign: 'right', fontSize: '0.82rem' }}>
+                          <div style={{ fontWeight: 700, color: '#111' }}>REÇU DE COMMANDE</div>
+                          <div><strong>N° :</strong> {receipt.id}</div>
+                          <div><strong>Date :</strong> {receiptDate}</div>
+                          <span style={{ display: 'inline-block', marginTop: 4, background: '#fef3c7', color: '#92400e', padding: '2px 8px', borderRadius: 12, fontSize: '0.72rem', fontWeight: 700 }}>
+                            {receipt.status}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10, background: '#f9fafb', borderRadius: 8, padding: 12, marginBottom: 14, fontSize: '0.84rem', lineHeight: 1.55 }}>
+                        <div>
+                          <div><strong>Client :</strong> {receipt.customer?.name}</div>
+                          <div><strong>Téléphone :</strong> {receipt.customer?.phone || '-'}</div>
+                          {receipt.customer?.email && <div><strong>Email :</strong> {receipt.customer.email}</div>}
+                        </div>
+                        <div>
+                          <div><strong>Mode :</strong> {receipt.deliveryType}</div>
+                          <div><strong>Adresse :</strong> {receipt.customer?.address || 'Dakar'}</div>
+                          <div><strong>Paiement :</strong> {receipt.paymentMethod}</div>
+                        </div>
+                      </div>
+
+                      <div style={{ overflowX: 'auto' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.84rem', marginBottom: 12 }}>
+                          <thead>
+                            <tr style={{ background: '#111827', color: '#dfba5c', textAlign: 'left' }}>
+                              <th style={{ padding: '8px' }}>Article</th>
+                              <th style={{ padding: '8px', textAlign: 'center' }}>Qté</th>
+                              <th style={{ padding: '8px', textAlign: 'right' }}>P.U.</th>
+                              <th style={{ padding: '8px', textAlign: 'right' }}>Total</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {receiptItems.length === 0 ? (
+                              <tr>
+                                <td colSpan={4} style={{ padding: '10px 8px', textAlign: 'center', color: '#6b7280' }}>
+                                  Commande enregistrée
+                                </td>
+                              </tr>
+                            ) : (
+                              receiptItems.map((item, idx) => {
+                                const qty = Number(item.qty) || 1;
+                                const unitPrice = Number(item.price) || 0;
+                                return (
+                                  <tr key={`${item.id || idx}-${idx}`} style={{ borderBottom: '1px solid #e5e7eb' }}>
+                                    <td style={{ padding: '8px' }}>
+                                      <strong>{item.name || 'Article BY_AFRIKA'}</strong>
+                                      <div style={{ fontSize: '0.75rem', color: '#6b7280' }}>
+                                        Taille: {item.size || 'M'} • Couleur: {item.color || 'Noir'}
+                                      </div>
+                                    </td>
+                                    <td style={{ padding: '8px', textAlign: 'center' }}>{qty}</td>
+                                    <td style={{ padding: '8px', textAlign: 'right' }}>{formatPrice(unitPrice)}</td>
+                                    <td style={{ padding: '8px', textAlign: 'right', fontWeight: 700 }}>{formatPrice(unitPrice * qty)}</td>
+                                  </tr>
+                                );
+                              })
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div style={{ borderTop: '1px solid #e5e7eb', paddingTop: 10, fontSize: '0.88rem' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                          <span style={{ color: '#6b7280' }}>Sous-total articles</span>
+                          <span>{formatPrice(receipt.subtotal)}</span>
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                          <span style={{ color: '#6b7280' }}>Frais de livraison</span>
+                          <span>{receipt.deliveryFee === 0 ? 'Gratuit (0 FCFA)' : formatPrice(receipt.deliveryFee)}</span>
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '2px solid #111', paddingTop: 8, fontSize: '1.05rem', fontWeight: 800 }}>
+                          <span>TOTAL À PAYER</span>
+                          <span style={{ color: '#c49a26' }}>{formatPrice(receipt.total)}</span>
+                        </div>
+                      </div>
+
+                      <p style={{ margin: '12px 0 0', textAlign: 'center', fontSize: '0.74rem', color: '#6b7280', borderTop: '1px dashed #d1d5db', paddingTop: 8 }}>
+                        Merci pour votre achat chez BY_AFRIKA • Conservez ce reçu pour le suivi de votre commande.
+                      </p>
                     </div>
 
                     {/* Validation & Envoi WhatsApp */}
-                    <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, padding: 16, margin: '16px 0', textAlign: 'center' }}>
-                      <p style={{ margin: '0 0 10px 0', color: '#166534', fontSize: '0.92rem', fontWeight: 600 }}>
-                        <i className="fa-brands fa-whatsapp" style={{ color: '#25D366', fontSize: '1.2rem', verticalAlign: 'middle', marginRight: 6 }} />
+                    <div className="no-print" style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, padding: 14, margin: '14px 0', textAlign: 'center' }}>
+                      <p style={{ margin: '0 0 8px 0', color: '#166534', fontSize: '0.88rem', fontWeight: 600 }}>
+                        <i className="fa-brands fa-whatsapp" style={{ color: '#25D366', fontSize: '1.15rem', verticalAlign: 'middle', marginRight: 6 }} />
                         Validation instantanée via WhatsApp :
                       </p>
                       <a
-                        href={getWhatsAppOrderUrl(confirmedOrder)}
+                        href={getWhatsAppOrderUrl(receipt)}
                         target="_blank"
                         rel="noreferrer"
                         className="btn btn-primary"
@@ -4788,36 +5080,45 @@ export default function ByAfrikaPage() {
                           justifyContent: 'center',
                           gap: 8,
                           fontWeight: 700,
-                          padding: '12px',
+                          padding: '11px',
                           borderRadius: 8
                         }}
                       >
-                        <i className="fa-brands fa-whatsapp" style={{ fontSize: '1.25rem' }} />
+                        <i className="fa-brands fa-whatsapp" style={{ fontSize: '1.2rem' }} />
                         Envoyer & Valider ma commande sur WhatsApp
                       </a>
                     </div>
 
-                    <div style={{ display: 'flex', gap: 12 }}>
+                    <div className="no-print receipt-actions-row" style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                       <button
                         type="button"
                         className="btn btn-outline"
-                        style={{ flex: 1 }}
+                        style={{ flex: 1, minWidth: 140 }}
+                        onClick={() => handleDownloadReceipt(receipt)}
+                      >
+                        <i className="fa-solid fa-download" /> Télécharger
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        style={{ flex: 1, minWidth: 140 }}
                         onClick={() => window.print()}
                       >
-                        <i className="fa-solid fa-print" /> Imprimer le reçu
+                        <i className="fa-solid fa-print" /> Imprimer / PDF
                       </button>
                       <button
                         type="button"
                         className="btn btn-primary"
-                        style={{ flex: 1 }}
+                        style={{ flex: 1, minWidth: 160 }}
                         onClick={() => setConfirmedOrder(null)}
                       >
-                        Continuer mes achats
+                        Fermer
                       </button>
                     </div>
                   </div>
                 </div>
-              )}
+                );
+              })()}
 
               {/* 6. Modal Authentification */}
               {authModalOpen && (
