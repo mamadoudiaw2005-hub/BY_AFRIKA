@@ -2169,12 +2169,18 @@ export default function ByAfrikaPage() {
     } catch (err) { }
 
     // 2. Sauvegarde Cloud Supabase dans la table officielle site_config
+    let configSavedCloud = false;
     try {
-      await supabase.from('site_config').upsert({
+      const { error: cfgErr } = await supabase.from('site_config').upsert({
         id: 'main',
         data: config,
         updated_at: new Date().toISOString()
       });
+      if (!cfgErr) {
+        configSavedCloud = true;
+      } else {
+        console.warn('Erreur sauvegarde site_config:', cfgErr.message);
+      }
     } catch (err) { }
 
     // 3. Sauvegarde dans table config alternative
@@ -2194,7 +2200,11 @@ export default function ByAfrikaPage() {
         created_at: new Date().toISOString()
       });
     } catch (err) { }
-    showToast('Configuration et réseaux sociaux enregistrés et synchronisés !');
+    if (configSavedCloud) {
+      showToast('Configuration et réseaux sociaux enregistrés et synchronisés sur Supabase !');
+    } else {
+      showToast('Configuration enregistrée localement (synchronisation Supabase en attente).');
+    }
   };
 
   // ── FILTRAGE DES PRODUITS CLIENT ──
