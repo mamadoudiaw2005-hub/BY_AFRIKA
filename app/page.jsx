@@ -5,14 +5,6 @@ import { supabase } from '../lib/supabase';
 import { DEFAULT_CONFIG, DEFAULT_PRODUCTS, DEMO_ADMINS } from '../lib/initialData';
 import { validateSenegalPhone } from '../lib/phoneValidation';
 
-const escapeHtml = (str) =>
-  String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-
 const normalizeOrderRecord = (o) => {
   if (!o || typeof o !== 'object') return null;
   const rawItems = Array.isArray(o.items) ? o.items : [];
@@ -1455,117 +1447,211 @@ export default function ByAfrikaPage() {
     return `https://wa.me/${phoneNum}?text=${encodeURIComponent(msg)}`;
   };
 
-  // ── TÉLÉCHARGEMENT DU REÇU OFFICIEL DE COMMANDE ──
-  const handleDownloadReceipt = (rawOrder) => {
+  // ── TÉLÉCHARGEMENT DIRECT DU REÇU OFFICIEL EN PDF (SANS PASSER PAR IMPRIMER) ──
+  const handleDownloadReceipt = async (rawOrder) => {
     const order = normalizeOrderRecord(rawOrder);
-    if (!order || typeof document === 'undefined') return;
-    const dateFormatted = new Date(order.createdAt).toLocaleString('fr-FR', {
-      dateStyle: 'medium',
-      timeStyle: 'short'
-    });
-    const rowsHtml = (order.items || []).map(item => {
-      const qty = Number(item.qty) || 1;
-      const unitPrice = Number(item.price) || 0;
-      return `
-        <tr>
-          <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;">
-            <strong>${escapeHtml(item.name || 'Article BY_AFRIKA')}</strong><br/>
-            <span style="font-size:12px;color:#6b7280;">Taille: ${escapeHtml(item.size || 'M')} • Couleur: ${escapeHtml(item.color || 'Noir')}</span>
-          </td>
-          <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;text-align:center;">${qty}</td>
-          <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;text-align:right;">${escapeHtml(formatPrice(unitPrice))}</td>
-          <td style="padding:10px 8px;border-bottom:1px solid #e5e7eb;text-align:right;font-weight:700;">${escapeHtml(formatPrice(unitPrice * qty))}</td>
-        </tr>`;
-    }).join('');
+    if (!order || typeof window === 'undefined') return;
 
-    const html = `<!DOCTYPE html>
-<html lang="fr">
-<head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Reçu ${escapeHtml(order.id)} - BY_AFRIKA</title>
-<style>
-  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background:#f5f5f4; color:#111827; margin:0; padding:24px; }
-  .sheet { max-width:680px; margin:0 auto; background:#ffffff; border:1px solid #e5e7eb; border-radius:12px; padding:32px; box-shadow:0 6px 24px rgba(0,0,0,0.06); }
-  .head { display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid #dfba5c; padding-bottom:18px; margin-bottom:20px; gap:16px; flex-wrap:wrap; }
-  .brand h1 { margin:0; font-size:24px; letter-spacing:2px; color:#111; }
-  .brand p { margin:4px 0 0; font-size:12px; color:#6b7280; }
-  .meta { text-align:right; font-size:13px; }
-  .badge { display:inline-block; background:#fef3c7; color:#92400e; padding:4px 10px; border-radius:20px; font-weight:700; font-size:12px; margin-top:6px; }
-  .grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; background:#f9fafb; border:1px solid #e5e7eb; border-radius:8px; padding:16px; margin-bottom:20px; font-size:13px; }
-  .grid p { margin:4px 0; }
-  table { width:100%; border-collapse:collapse; font-size:14px; margin-bottom:18px; }
-  th { text-align:left; padding:10px 8px; background:#111827; color:#dfba5c; font-size:12px; text-transform:uppercase; }
-  .totals { max-width:320px; margin-left:auto; font-size:14px; }
-  .totals-row { display:flex; justify-content:space-between; padding:6px 0; }
-  .totals-final { border-top:2px solid #111; margin-top:8px; padding-top:10px; font-size:17px; font-weight:800; color:#b45309; }
-  .footer { margin-top:28px; padding-top:14px; border-top:1px dashed #d1d5db; text-align:center; font-size:12px; color:#6b7280; }
-  @media print { body { background:#fff; padding:0; } .sheet { box-shadow:none; border:none; } .no-print { display:none; } }
-</style>
-</head>
-<body>
-  <div class="sheet">
-    <div class="head">
-      <div class="brand">
-        <h1>BY_AFRIKA</h1>
-        <p>${escapeHtml(config.tagline || "L'ÉLÉGANCE AFRICAINE")}</p>
-        <p>${escapeHtml(config.address || 'Dakar, Sénégal')} • ${escapeHtml(config.phone || '')}</p>
-      </div>
-      <div class="meta">
-        <div><strong>REÇU DE COMMANDE</strong></div>
-        <div><strong>N° :</strong> ${escapeHtml(order.id)}</div>
-        <div><strong>Date :</strong> ${escapeHtml(dateFormatted)}</div>
-        <span class="badge">${escapeHtml(order.status)}</span>
-      </div>
-    </div>
-    <div class="grid">
-      <div>
-        <p><strong>Client :</strong> ${escapeHtml(order.customer.name)}</p>
-        <p><strong>Téléphone :</strong> ${escapeHtml(order.customer.phone)}</p>
-        ${order.customer.email ? `<p><strong>Email :</strong> ${escapeHtml(order.customer.email)}</p>` : ''}
-      </div>
-      <div>
-        <p><strong>Mode :</strong> ${escapeHtml(order.deliveryType)}</p>
-        <p><strong>Adresse :</strong> ${escapeHtml(order.customer.address)}</p>
-        <p><strong>Paiement :</strong> ${escapeHtml(order.paymentMethod)}</p>
-      </div>
-    </div>
-    <table>
-      <thead>
-        <tr>
-          <th>Article</th>
-          <th style="text-align:center;">Qté</th>
-          <th style="text-align:right;">Prix Unit.</th>
-          <th style="text-align:right;">Total</th>
-        </tr>
-      </thead>
-      <tbody>${rowsHtml || '<tr><td colspan="4" style="padding:12px;text-align:center;color:#6b7280;">Détails non disponibles</td></tr>'}</tbody>
-    </table>
-    <div class="totals">
-      <div class="totals-row"><span>Sous-total articles</span><span>${escapeHtml(formatPrice(order.subtotal))}</span></div>
-      <div class="totals-row"><span>Frais de livraison</span><span>${order.deliveryFee === 0 ? 'Gratuit (0 FCFA)' : escapeHtml(formatPrice(order.deliveryFee))}</span></div>
-      <div class="totals-row totals-final"><span>TOTAL À PAYER</span><span>${escapeHtml(formatPrice(order.total))}</span></div>
-    </div>
-    <div class="footer">
-      Merci pour votre confiance en <strong>BY_AFRIKA</strong> • Reçu généré officiellement.
-      <div class="no-print" style="margin-top:12px;">
-        <button onclick="window.print()" style="padding:8px 18px;background:#111;color:#dfba5c;border:none;border-radius:6px;font-weight:700;cursor:pointer;">Imprimer / Enregistrer en PDF</button>
-      </div>
-    </div>
-  </div>
-</body>
-</html>`;
+    const pdfSafe = (val) =>
+      String(val ?? '')
+        .replace(/[\u00A0\u202F]/g, ' ')
+        .replace(/[’‘]/g, "'")
+        .replace(/[“”]/g, '"')
+        .replace(/[•–—]/g, '-');
 
-    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Recu_${order.id}.html`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast(`Reçu ${order.id} téléchargé !`);
+    try {
+      const { jsPDF } = await import('jspdf');
+      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const pageW = 210;
+      const margin = 14;
+      const contentW = pageW - margin * 2;
+
+      // En-tête noir & or BY_AFRIKA
+      doc.setFillColor(17, 17, 17);
+      doc.rect(0, 0, pageW, 38, 'F');
+      doc.setDrawColor(223, 186, 92);
+      doc.setLineWidth(0.8);
+      doc.line(0, 38, pageW, 38);
+
+      doc.setTextColor(223, 186, 92);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(20);
+      doc.text('BY_AFRIKA', margin, 16);
+
+      doc.setTextColor(229, 231, 235);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.text(pdfSafe(config.tagline || "L'ELEGANCE AFRICAINE"), margin, 22);
+      doc.text(pdfSafe(`${config.address || 'Dakar, Senegal'} - ${config.phone || ''}`), margin, 28);
+
+      doc.setTextColor(255, 255, 255);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(12);
+      doc.text('RECU DE PAIEMENT', pageW - margin, 14, { align: 'right' });
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9.5);
+      doc.text(pdfSafe(`N° : ${order.id}`), pageW - margin, 21, { align: 'right' });
+      const dateFormatted = new Date(order.createdAt).toLocaleString('fr-FR', {
+        dateStyle: 'medium',
+        timeStyle: 'short'
+      });
+      doc.text(pdfSafe(`Date : ${dateFormatted}`), pageW - margin, 27, { align: 'right' });
+      doc.setTextColor(223, 186, 92);
+      doc.setFont('helvetica', 'bold');
+      doc.text(pdfSafe(`Statut : ${order.status}`), pageW - margin, 33, { align: 'right' });
+
+      // Encadré Informations Client & Livraison
+      let y = 46;
+      doc.setFillColor(249, 250, 251);
+      doc.setDrawColor(229, 231, 235);
+      doc.setLineWidth(0.3);
+      doc.roundedRect(margin, y, contentW, 28, 2, 2, 'FD');
+
+      doc.setTextColor(17, 24, 39);
+      doc.setFontSize(9.5);
+      doc.setFont('helvetica', 'bold');
+      doc.text('CLIENT', margin + 4, y + 6);
+      doc.text('LIVRAISON & PAIEMENT', margin + contentW / 2 + 2, y + 6);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9);
+      doc.setTextColor(55, 65, 81);
+      doc.text(pdfSafe(`Nom : ${order.customer?.name || 'Client'}`), margin + 4, y + 12);
+      doc.text(pdfSafe(`Tel : ${order.customer?.phone || '-'}`), margin + 4, y + 18);
+      if (order.customer?.email) {
+        doc.text(pdfSafe(`Email : ${order.customer.email}`), margin + 4, y + 24);
+      }
+
+      const col2X = margin + contentW / 2 + 2;
+      doc.text(pdfSafe(`Mode : ${order.deliveryType}`), col2X, y + 12);
+      const addrLines = doc.splitTextToSize(pdfSafe(`Adresse : ${order.customer?.address || 'Dakar'}`), contentW / 2 - 6);
+      doc.text(addrLines[0] || '', col2X, y + 18);
+      const payLines = doc.splitTextToSize(pdfSafe(`Paiement : ${order.paymentMethod}`), contentW / 2 - 6);
+      doc.text(payLines[0] || '', col2X, y + 24);
+
+      y += 36;
+
+      // En-tête du tableau des articles
+      const drawTableHeader = (topY) => {
+        doc.setFillColor(17, 24, 39);
+        doc.rect(margin, topY, contentW, 9, 'F');
+        doc.setTextColor(223, 186, 92);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9);
+        doc.text('ARTICLE', margin + 3, topY + 6);
+        doc.text('QTE', margin + 112, topY + 6, { align: 'center' });
+        doc.text('PRIX UNIT.', margin + 145, topY + 6, { align: 'right' });
+        doc.text('TOTAL', pageW - margin - 3, topY + 6, { align: 'right' });
+      };
+
+      drawTableHeader(y);
+      y += 12;
+
+      const itemsList = Array.isArray(order.items) ? order.items : [];
+      if (itemsList.length === 0) {
+        doc.setTextColor(107, 114, 128);
+        doc.setFont('helvetica', 'normal');
+        doc.text('Commande enregistree', margin + 3, y + 4);
+        y += 12;
+      } else {
+        itemsList.forEach((item) => {
+          const qty = Number(item.qty) || 1;
+          const unitPrice = Number(item.price) || 0;
+          const itemTitle = pdfSafe(item.name || 'Article BY_AFRIKA');
+          const itemMeta = pdfSafe(`Taille: ${item.size || 'M'} | Couleur: ${item.color || 'Noir'}`);
+          const titleLines = doc.splitTextToSize(itemTitle, 96);
+          const rowHeight = Math.max(12, titleLines.length * 4.5 + 7);
+
+          if (y + rowHeight > 255) {
+            doc.addPage();
+            y = 20;
+            drawTableHeader(y);
+            y += 12;
+          }
+
+          doc.setTextColor(17, 24, 39);
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(9.5);
+          doc.text(titleLines, margin + 3, y + 2);
+
+          doc.setTextColor(107, 114, 128);
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(8);
+          doc.text(itemMeta, margin + 3, y + 2 + titleLines.length * 4.5);
+
+          doc.setTextColor(17, 24, 39);
+          doc.setFontSize(9.5);
+          doc.text(String(qty), margin + 112, y + 4, { align: 'center' });
+          doc.text(pdfSafe(formatPrice(unitPrice)), margin + 145, y + 4, { align: 'right' });
+          doc.setFont('helvetica', 'bold');
+          doc.text(pdfSafe(formatPrice(unitPrice * qty)), pageW - margin - 3, y + 4, { align: 'right' });
+
+          doc.setDrawColor(229, 231, 235);
+          doc.setLineWidth(0.25);
+          doc.line(margin, y + rowHeight - 2, pageW - margin, y + rowHeight - 2);
+          y += rowHeight;
+        });
+      }
+
+      // Récapitulatif financier
+      if (y > 240) {
+        doc.addPage();
+        y = 24;
+      }
+      y += 6;
+      const summaryX = pageW - margin - 82;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(10);
+      doc.setTextColor(75, 85, 99);
+      doc.text('Sous-total articles :', summaryX, y);
+      doc.setTextColor(17, 24, 39);
+      doc.text(pdfSafe(formatPrice(order.subtotal)), pageW - margin - 2, y, { align: 'right' });
+
+      y += 6.5;
+      doc.setTextColor(75, 85, 99);
+      doc.text('Frais de livraison :', summaryX, y);
+      doc.setTextColor(17, 24, 39);
+      doc.text(
+        order.deliveryFee === 0 ? 'Gratuit (0 FCFA)' : pdfSafe(formatPrice(order.deliveryFee)),
+        pageW - margin - 2,
+        y,
+        { align: 'right' }
+      );
+
+      y += 4;
+      doc.setDrawColor(17, 17, 17);
+      doc.setLineWidth(0.6);
+      doc.line(summaryX, y, pageW - margin, y);
+
+      y += 7;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(12);
+      doc.setTextColor(17, 24, 39);
+      doc.text('TOTAL A PAYER :', summaryX, y);
+      doc.setTextColor(180, 83, 9);
+      doc.text(pdfSafe(formatPrice(order.total)), pageW - margin - 2, y, { align: 'right' });
+
+      // Pied de page
+      doc.setDrawColor(209, 213, 219);
+      doc.setLineWidth(0.3);
+      doc.line(margin, 276, pageW - margin, 276);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(107, 114, 128);
+      doc.text(
+        pdfSafe(`Merci pour votre confiance en BY_AFRIKA - ${config.email || 'contact@byafrika.com'}`),
+        pageW / 2,
+        283,
+        { align: 'center' }
+      );
+
+      doc.save(`Recu_BY_AFRIKA_${order.id}.pdf`);
+      showToast(`Reçu PDF ${order.id} téléchargé !`);
+    } catch (err) {
+      console.error('Erreur génération reçu PDF:', err);
+      showToast('Impossible de générer le PDF pour le moment.', true);
+    }
   };
 
   // ── PASSATION DE COMMANDE (ARRIVER PAYER & VALIDATION WHATSAPP) ──
@@ -5092,24 +5178,16 @@ export default function ByAfrikaPage() {
                     <div className="no-print receipt-actions-row" style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                       <button
                         type="button"
-                        className="btn btn-outline"
-                        style={{ flex: 1, minWidth: 140 }}
+                        className="btn btn-primary"
+                        style={{ flex: 2, minWidth: 200 }}
                         onClick={() => handleDownloadReceipt(receipt)}
                       >
-                        <i className="fa-solid fa-download" /> Télécharger
+                        <i className="fa-solid fa-file-arrow-down" /> Télécharger le reçu (PDF)
                       </button>
                       <button
                         type="button"
                         className="btn btn-outline"
-                        style={{ flex: 1, minWidth: 140 }}
-                        onClick={() => window.print()}
-                      >
-                        <i className="fa-solid fa-print" /> Imprimer / PDF
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        style={{ flex: 1, minWidth: 160 }}
+                        style={{ flex: 1, minWidth: 120 }}
                         onClick={() => setConfirmedOrder(null)}
                       >
                         Fermer
